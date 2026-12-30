@@ -58,6 +58,8 @@ export function NatureWalkCanvas() {
 
   const [hud, setHud] = useState<ForestHudState>(INITIAL_HUD);
   const [entered, setEntered] = useState(false);
+  const [engineReady, setEngineReady] = useState(false);
+  const pendingEnterRef = useRef<boolean | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
   const [zenFullscreen, setZenFullscreen] = useState(false);
   const [mapSeed, setMapSeed] = useState(1);
@@ -67,12 +69,11 @@ export function NatureWalkCanvas() {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const engine = new ForestEngine(canvas, (nextHud) => {
-      setHud(nextHud);
-    });
-    engineRef.current = engine;
+    let cancelled = false;
+    let initTimer = 0;
+    let hintTimer = 0;
+    let engine: ForestEngine | null = null;
 
-    // Measure CSS safe-area-inset-top for iPhone Dynamic Island / notch
     const measureSafeTop = () => {
       const probe = document.createElement('div');
       probe.style.cssText =
@@ -81,39 +82,58 @@ export function NatureWalkCanvas() {
       const px = probe.getBoundingClientRect().height || 0;
       document.body.removeChild(probe);
       setSafeTopPx(px);
-      engine.setSafeAreaTop(px);
+      engine?.setSafeAreaTop(px);
     };
-    measureSafeTop();
 
     const handleResize = () => {
       measureSafeTop();
-      engine.resize(window.innerWidth, window.innerHeight);
+      engine?.resize(window.innerWidth, window.innerHeight);
     };
-    window.addEventListener('resize', handleResize);
-
-    // iOS Safari requires touchend/click (not just pointerdown) to reliably unlock Web Audio,
-    // and suspends/interrupts AudioContext when switching apps or locking the screen.
     const handleTouchUnlock = () => {
-      engine.unlockAudio();
+      engine?.unlockAudio();
     };
     const handleVisibilityResume = () => {
       if (document.visibilityState === 'visible') {
-        engine.unlockAudio();
+        engine?.unlockAudio();
       }
     };
+
+    // Paint the instant welcome screen on frame 0 FIRST, then build the 3D world asynchronously!
+    const rafId = window.requestAnimationFrame(() => {
+      initTimer = window.setTimeout(() => {
+        if (cancelled) return;
+        engine = new ForestEngine(canvas, (nextHud) => {
+          setHud(nextHud);
+        });
+        engineRef.current = engine;
+        measureSafeTop();
+        setEngineReady(true);
+
+        if (pendingEnterRef.current !== null) {
+          const withSound = pendingEnterRef.current;
+          pendingEnterRef.current = null;
+          engine.enterWalk(withSound);
+        }
+
+        hintTimer = window.setTimeout(() => {
+          engine?.setShowInitialHint(false);
+        }, 5500);
+      }, 0);
+    });
+
+    window.addEventListener('resize', handleResize);
     window.addEventListener('touchend', handleTouchUnlock, { passive: true });
     document.addEventListener('visibilitychange', handleVisibilityResume);
 
-    const hintTimer = window.setTimeout(() => {
-      engine.setShowInitialHint(false);
-    }, 5500);
-
     return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(initTimer);
       window.clearTimeout(hintTimer);
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('touchend', handleTouchUnlock);
       document.removeEventListener('visibilitychange', handleVisibilityResume);
-      engine.dispose();
+      engine?.dispose();
       engineRef.current = null;
     };
   }, []);
@@ -194,7 +214,11 @@ export function NatureWalkCanvas() {
       if (entered) return;
       lastTouchEndRef.current = performance.now();
       setEntered(true);
-      engineRef.current?.enterWalk(withSound);
+      if (engineRef.current) {
+        engineRef.current.enterWalk(withSound);
+      } else {
+        pendingEnterRef.current = withSound;
+      }
     },
     [entered],
   );
@@ -424,21 +448,6 @@ export function NatureWalkCanvas() {
     soundRight + soundWidth + 1,
     mapCenterFromRight - mapWidth * 0.5,
   );
-  // Pre-entry [ ART ] button sits at the far top-right corner
-  const entryExitRight = Math.max(
-    2,
-    (marginCells + exitLabel.length * 0.5) * cell - exitWidth * 0.5,
-  );
-
-  // Exact pixel-aligned invisible accessible hitboxes over WebGL ASCII threshold cells
-  const topRowOffset = Math.round(safeTopPx / cell);
-  const entryLayout = HudGrid.getEntryLayout(
-    hud.hudCols || 128,
-    hud.hudRows || 72,
-    topRowOffset,
-    compact,
-  );
-  const entryBtnH = Math.max(44, cell * 3.0);
 
   return (
     <main
@@ -463,70 +472,39 @@ export function NatureWalkCanvas() {
       }}
       className="nw-stage"
     >
-      <canvas ref={canvasRef} className="nw-canvas" />
+      <canvas
+        ref={canvasRef}
+        className={`nw-canvas${engineReady ? ' nw-canvas--ready' : ''}`}
+      />
 
       {!entered && (
-        <>
+        <div className="nw-welcome">
           <button
             type="button"
-            aria-label="Back to Art index"
+            className="nw-welcome-exit"
             onClick={handleExitToArt}
-            onPointerDown={(e) => e.stopPropagation()}
-            onMouseEnter={() => engineRef.current?.setHudHover('exit')}
-            onMouseLeave={() => engineRef.current?.setHudHover(null)}
-            onFocus={() => engineRef.current?.setHudHover('exit')}
-            onBlur={() => engineRef.current?.setHudHover(null)}
-            style={{
-              top: `${hitTop}px`,
-              right: `${entryExitRight}px`,
-              width: `${exitWidth}px`,
-              height: `${hitHeight}px`,
-            }}
-            className="nw-hitbox"
           >
-            {entryLayout.exitLabel}
+            [ ART ]
           </button>
 
-          <button
-            type="button"
-            aria-label="Enter Nature Walk with sound"
-            onClick={(e) => handleEnterWalk(true, e)}
-            onPointerDown={(e) => e.stopPropagation()}
-            onMouseEnter={() => engineRef.current?.setHudHover('enter-sound')}
-            onMouseLeave={() => engineRef.current?.setHudHover(null)}
-            onFocus={() => engineRef.current?.setHudHover('enter-sound')}
-            onBlur={() => engineRef.current?.setHudHover(null)}
-            style={{
-              top: `${(entryLayout.soundRow + 0.5) * cell - entryBtnH * 0.5}px`,
-              left: `${(entryLayout.soundCol - 1) * cell}px`,
-              width: `${(entryLayout.soundLabel.length + 2) * cell}px`,
-              height: `${entryBtnH}px`,
-            }}
-            className="nw-hitbox"
-          >
-            {entryLayout.soundLabel}
-          </button>
-
-          <button
-            type="button"
-            aria-label="Enter Nature Walk silently"
-            onClick={(e) => handleEnterWalk(false, e)}
-            onPointerDown={(e) => e.stopPropagation()}
-            onMouseEnter={() => engineRef.current?.setHudHover('enter-silent')}
-            onMouseLeave={() => engineRef.current?.setHudHover(null)}
-            onFocus={() => engineRef.current?.setHudHover('enter-silent')}
-            onBlur={() => engineRef.current?.setHudHover(null)}
-            style={{
-              top: `${(entryLayout.silentRow + 0.5) * cell - entryBtnH * 0.5}px`,
-              left: `${(entryLayout.silentCol - 1) * cell}px`,
-              width: `${(entryLayout.silentLabel.length + 2) * cell}px`,
-              height: `${entryBtnH}px`,
-            }}
-            className="nw-hitbox"
-          >
-            {entryLayout.silentLabel}
-          </button>
-        </>
+          <div className="nw-welcome-center">
+            <div className="nw-welcome-title">● NATURE WALK</div>
+            <button
+              type="button"
+              className="nw-welcome-btn"
+              onClick={(e) => handleEnterWalk(true, e)}
+            >
+              [ ENTER WITH SOUND ]
+            </button>
+            <button
+              type="button"
+              className="nw-welcome-silent"
+              onClick={(e) => handleEnterWalk(false, e)}
+            >
+              [ ENTER SILENTLY ]
+            </button>
+          </div>
+        </div>
       )}
 
       {entered && !zenFullscreen && (

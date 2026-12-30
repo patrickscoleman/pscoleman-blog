@@ -256,56 +256,8 @@ export class HudGrid {
 
     this.data.fill(0);
 
-    // Pre-entry Quiet Threshold rendered directly inside the WebGL ASCII grid (100% on-brand!)
+    // Keep WebGL HUD clear on pre-entry still frame (instant SSR ASCII threshold handles pre-entry)
     if (!input.hasEntered) {
-      const L = HudGrid.getEntryLayout(
-        this.width,
-        this.height,
-        input.topRowOffset,
-        input.compact,
-      );
-      this.writeText(
-        L.exitCol,
-        L.topRow,
-        L.exitLabel,
-        input.hoverTarget === 'exit' ? ROLE_HOVER : ROLE_META,
-        this.width - 1,
-        input.hoverTarget === 'exit' ? 255 : 210,
-      );
-      // Soft dark cell-wash halo behind the threshold text so it reads calmly over any biome
-      for (let r = L.titleRow - 1; r <= L.silentRow + 1; r++) {
-        for (
-          let c = Math.max(1, L.soundCol - 3);
-          c <= Math.min(this.width - 2, L.soundCol + L.soundLabel.length + 2);
-          c++
-        ) {
-          this.setWash(c, r, 118);
-        }
-      }
-      this.writeText(
-        L.titleCol,
-        L.titleRow,
-        L.titleText,
-        ROLE_ACCENT,
-        this.width - 1,
-        245,
-      );
-      this.writeText(
-        L.soundCol,
-        L.soundRow,
-        L.soundLabel,
-        input.hoverTarget === 'enter-sound' ? ROLE_HOVER : ROLE_BUTTON,
-        this.width - 1,
-        255,
-      );
-      this.writeText(
-        L.silentCol,
-        L.silentRow,
-        L.silentLabel,
-        input.hoverTarget === 'enter-silent' ? ROLE_HOVER : ROLE_META,
-        this.width - 1,
-        input.hoverTarget === 'enter-silent' ? 250 : 190,
-      );
       this.texture.needsUpdate = true;
       return;
     }
