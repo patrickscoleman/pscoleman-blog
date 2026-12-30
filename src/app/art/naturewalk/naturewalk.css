@@ -38,6 +38,121 @@
   outline-offset: 2px;
 }
 
+/* Lightweight Quiet Threshold Entry Overlay (desktop & mobile) */
+.nw-entry-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: radial-gradient(
+    circle at 50% 48%,
+    rgba(5, 9, 12, 0.72) 0%,
+    rgba(5, 9, 12, 0.42) 52%,
+    rgba(5, 9, 12, 0.22) 100%
+  );
+  opacity: 1;
+  transition: opacity 380ms ease;
+}
+
+.nw-entry-overlay--hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.nw-entry-exit {
+  position: fixed;
+  top: calc(14px + env(safe-area-inset-top, 0px));
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  color: rgba(212, 232, 220, 0.62);
+  font-family: inherit;
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nw-entry-exit:hover,
+.nw-entry-exit:focus-visible {
+  color: #e8f4ee;
+  outline: none;
+}
+
+.nw-entry-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+  max-width: 360px;
+}
+
+.nw-entry-title {
+  font-size: 13px;
+  letter-spacing: 0.36em;
+  color: rgba(232, 244, 238, 0.92);
+  text-transform: uppercase;
+}
+
+.nw-entry-subtitle {
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  color: rgba(176, 206, 194, 0.68);
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+
+.nw-entry-btn {
+  min-height: 48px;
+  padding: 13px 22px;
+  border: 1px solid rgba(216, 238, 226, 0.45);
+  background: rgba(8, 14, 18, 0.72);
+  color: #edf7f1;
+  font-family: inherit;
+  font-size: 12px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease,
+    color 180ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nw-entry-btn:hover,
+.nw-entry-btn:focus-visible {
+  border-color: #9be8c4;
+  background: rgba(16, 30, 32, 0.88);
+  color: #ffffff;
+  outline: none;
+}
+
+.nw-entry-silent {
+  padding: 8px 14px;
+  border: 0;
+  background: transparent;
+  color: rgba(188, 212, 202, 0.54);
+  font-family: inherit;
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  text-transform: lowercase;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nw-entry-silent:hover,
+.nw-entry-silent:focus-visible {
+  color: rgba(226, 242, 234, 0.88);
+  outline: none;
+}
+
 /* 3D Relief Procedural Map Modal */
 .nw-map-overlay {
   position: fixed;
