@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { fbm2D } from '@/lib/naturewalk/fractalGeometry';
 import { Map3DRenderer } from '@/lib/naturewalk/mapRenderer';
 import {
+  getProceduralZoneDescription,
   getProceduralZoneName,
   ZONE_LIST,
   type ZoneMeta,
@@ -584,16 +585,32 @@ export function ProceduralMapModal({
             <span>▲ MOONLIT 3D RELIEF</span>
           </div>
           <span className="nw-map-status">
-            {hoveredZone !== null
-              ? `TELEPORT → ${mapData.nodes[hoveredZone]?.proceduralName ?? ''}`
-              : 'RE-GENERATED WITH NEW PLACE NAMES ON EACH OPEN'}
+            {(() => {
+              const focusIdx =
+                hoveredZone !== null ? hoveredZone : currentZoneIndex;
+              const focusNode = mapData.nodes[focusIdx];
+              if (!focusNode) {
+                return 'RE-GENERATED WITH NEW PLACE NAMES ON EACH OPEN';
+              }
+              const note = getProceduralZoneDescription(
+                focusNode.meta.id,
+                seed,
+              );
+              return hoveredZone !== null
+                ? `TELEPORT → ${focusNode.proceduralName} · ${note}`
+                : `${focusNode.proceduralName} · ${note}`;
+            })()}
           </span>
         </div>
 
         {/* Thumb-friendly scrollable procedural place-name drawer on mobile */}
         <div className="nw-map-mobile-drawer">
           <div className="nw-map-mobile-hint">
-            TAP ANY PLACE TO TELEPORT · 28 BIOMES
+            {(() => {
+              const curNode = mapData.nodes[currentZoneIndex];
+              if (!curNode) return 'TAP ANY PLACE TO TELEPORT · 28 BIOMES';
+              return `${curNode.proceduralName} · ${getProceduralZoneDescription(curNode.meta.id, seed)}`;
+            })()}
           </div>
           <div className="nw-map-mobile-rail">
             {mapData.nodes.map((nd) => {
