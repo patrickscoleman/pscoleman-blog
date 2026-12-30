@@ -1128,23 +1128,39 @@ export class EcologicalInteractionsSystem {
       }
     }
 
-    // 4. Thermal-Soaring Canyon Hawks / Golden Eagles (upward dihedral + rare corrective beats)
+    // Asymmetric avian wing stroke: ~60% power downstroke, ~40% brisk folded upstroke
+    const avianFlap = (phi: number) => Math.sin(phi + 0.34 * Math.sin(phi));
+
+    // 4. Thermal-Soaring Canyon Hawks / Golden Eagles (meandering figure-8 thermals + velocity banking)
     for (const h of this.hawks) {
       if (h.center.distanceToSquared(cameraPos) > 95 * 95) continue;
       h.angle += delta * h.speed;
-      const r = h.radius + Math.sin(elapsed * 0.28 + h.phase) * 3.5;
-      const x = h.center.x + Math.cos(h.angle) * r;
-      const z = h.center.z + Math.sin(h.angle) * r;
-      const y = h.baseY + Math.sin(elapsed * 0.18 + h.phase) * 4.5;
-      h.group.position.set(x, y, z);
-      h.group.rotation.set(0, -h.angle, 0.26); // graceful thermal banking
+      const a = h.angle;
+      const r = h.radius + Math.sin(elapsed * 0.24 + h.phase) * 4.2;
+      const x =
+        h.center.x + Math.cos(a) * r + Math.sin(a * 0.5 + h.phase) * 4.5;
+      const z = h.center.z + Math.sin(a) * r * 0.85;
+      const y = h.baseY + Math.sin(elapsed * 0.18 + h.phase) * 4.8;
+      const vx =
+        -Math.sin(a) * r * h.speed +
+        Math.cos(a * 0.5 + h.phase) * 2.25 * h.speed;
+      const vz = Math.cos(a) * r * 0.85 * h.speed;
+      const vy = Math.cos(elapsed * 0.18 + h.phase) * 4.8 * 0.18;
       const rareBeat =
         Math.max(0, Math.sin(elapsed * 0.35 + h.phase) - 0.72) * 3.5;
-      const glide = 0.14 + Math.sin(elapsed * 4.2 + h.phase) * 0.28 * rareBeat;
+      const beatPhi = elapsed * 4.6 + h.phase;
+      const heave = -Math.sin(beatPhi) * 0.08 * rareBeat;
+      h.group.position.set(x, y + heave, z);
+      h.group.rotation.set(
+        -Math.atan2(vy, Math.max(0.5, Math.hypot(vx, vz))) * 0.65,
+        Math.atan2(vx, vz),
+        0.28 + Math.sin(a * 0.5 + h.phase) * 0.14,
+      );
+      const glide = 0.14 + avianFlap(beatPhi) * 0.3 * rareBeat;
       h.leftWing.rotation.z = glide;
       h.rightWing.rotation.z = -glide;
       if (h.center.distanceToSquared(cameraPos) < 48 * 48 && !activeEq) {
-        activeEq = 'THERMAL SOAR · r = R₀ + a·sin(ωt), dz/dt = v_b';
+        activeEq = 'THERMAL SOAR · r = R₀ + a·sin(ωt), φ = atan2(v²κ, g)';
       }
     }
 
@@ -1174,17 +1190,29 @@ export class EcologicalInteractionsSystem {
       hb.rightWing.rotation.z = -blurFlap;
     }
 
-    // 6. Wave-Skimming Coastal Terns
+    // 6. Wave-Skimming Coastal Terns (Lissajous meanders + asymmetric strokes + body heave)
     for (const tr of this.terns) {
       if (tr.center.distanceToSquared(cameraPos) > 85 * 85) continue;
       tr.angle += delta * tr.speed;
-      const dip = Math.sin(tr.angle * 2.0 + tr.phase);
-      const x = tr.center.x + Math.cos(tr.angle) * tr.radius;
-      const z = tr.center.z + Math.sin(tr.angle) * tr.radius;
+      const a = tr.angle;
+      const dip = Math.sin(a * 2.0 + tr.phase);
+      const x = tr.center.x + Math.cos(a) * tr.radius + Math.sin(a * 1.5) * 2.6;
+      const z = tr.center.z + Math.sin(a) * tr.radius * 0.88;
       const y = tr.waterY + 1.85 + dip * 1.45;
-      tr.group.position.set(x, y, z);
-      tr.group.rotation.set(0, -tr.angle, 0.34 * dip);
-      const flap = Math.sin(elapsed * 5.2 + tr.phase) * 0.36;
+      const vx =
+        -Math.sin(a) * tr.radius * tr.speed +
+        Math.cos(a * 1.5) * 3.9 * tr.speed;
+      const vz = Math.cos(a) * tr.radius * 0.88 * tr.speed;
+      const vy = Math.cos(a * 2.0 + tr.phase) * 2.9 * tr.speed;
+      const flapPhi = elapsed * 5.6 + tr.phase;
+      const heave = -Math.sin(flapPhi) * 0.05;
+      tr.group.position.set(x, y + heave, z);
+      tr.group.rotation.set(
+        -Math.atan2(vy, Math.max(0.5, Math.hypot(vx, vz))) * 0.55,
+        Math.atan2(vx, vz),
+        0.38 * dip,
+      );
+      const flap = avianFlap(flapPhi) * 0.38;
       tr.leftWing.rotation.z = flap;
       tr.rightWing.rotation.z = -flap;
       // Trigger light spray splash when wingtip skims lowest wave trough!
@@ -1196,18 +1224,28 @@ export class EcologicalInteractionsSystem {
       }
     }
 
-    // 7. Crescent-Winged Dusk Swallows / Nightjars (agile banking S-carves + flick-flap / glide)
+    // 7. Crescent-Winged Dusk Swallows / Nightjars (figure-8 agile S-carves + skewed flick-flap / glide)
     for (const sw of this.swallows) {
       if (sw.center.distanceToSquared(cameraPos) > 75 * 75) continue;
       sw.angle += delta * sw.speed;
-      const carve = Math.sin(sw.angle * 2.3);
-      const x = sw.center.x + Math.cos(sw.angle) * sw.radius + carve * 2.4;
-      const z = sw.center.z + Math.sin(sw.angle) * sw.radius;
-      const y = sw.center.y + 4.2 + Math.sin(sw.angle * 1.7 + sw.phase) * 1.6;
+      const a = sw.angle;
+      const carve = Math.sin(a * 2.3);
+      const x = sw.center.x + Math.cos(a) * sw.radius + carve * 2.8;
+      const z = sw.center.z + Math.sin(a * 1.2) * sw.radius * 0.9;
+      const y = sw.center.y + 4.2 + Math.sin(a * 1.7 + sw.phase) * 1.6;
+      const vx =
+        -Math.sin(a) * sw.radius * sw.speed +
+        Math.cos(a * 2.3) * 6.44 * sw.speed;
+      const vz = Math.cos(a * 1.2) * sw.radius * 1.08 * sw.speed;
+      const vy = Math.cos(a * 1.7 + sw.phase) * 2.72 * sw.speed;
       sw.group.position.set(x, y, z);
-      sw.group.rotation.set(0, -sw.angle, carve * 0.72);
-      const glideGate = Math.sin(elapsed * 1.8 + sw.phase) > -0.15 ? 1 : 0.15;
-      const flap = Math.sin(elapsed * 13 + sw.phase) * 0.58 * glideGate;
+      sw.group.rotation.set(
+        -Math.atan2(vy, Math.max(0.5, Math.hypot(vx, vz))) * 0.55,
+        Math.atan2(vx, vz),
+        carve * 0.78,
+      );
+      const glideGate = Math.sin(elapsed * 1.8 + sw.phase) > -0.15 ? 1 : 0.14;
+      const flap = avianFlap(elapsed * 13 + sw.phase) * 0.6 * glideGate;
       sw.leftWing.rotation.z = flap;
       sw.rightWing.rotation.z = -flap;
     }

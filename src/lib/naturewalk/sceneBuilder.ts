@@ -984,19 +984,29 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   );
   canyonWallMesh.castShadow = true;
   let cwIdx = 0;
-  for (let i = 0; i < 400 && cwIdx < 38; i++) {
+  for (let i = 0; i < 420 && cwIdx < 34; i++) {
     const t = zoneT('canyon', 0.05 + rng() * 0.9);
     const pt = pathData.curve.getPointAt(t);
     const tang = pathData.curve.getTangentAt(t).normalize();
     const rt = new THREE.Vector3(-tang.z, 0, tang.x).normalize();
     const side = i % 2 === 0 ? -1 : 1;
-    const dist = 4.6 + rng() * 11.5;
+    // Wide canyon corridor clearance (9.8..21.5m) so walker never passes underneath rock overhangs!
+    const dist = 9.8 + rng() * 11.7;
     const wx = pt.x + rt.x * side * dist;
     const wz = pt.z + rt.z * side * dist;
-    if (pathData.getDistanceToPath(wx, wz) < 3.8) continue;
-    dummy.position.set(wx, pathData.getTerrainHeight(wx, wz) - 1.0, wz);
-    dummy.scale.set(0.8 + rng() * 1.1, 0.75 + rng() * 1.15, 0.8 + rng() * 1.1);
-    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    if (pathData.getDistanceToPath(wx, wz) < 7.8) continue;
+    dummy.position.set(wx, pathData.getTerrainHeight(wx, wz) - 1.2, wz);
+    dummy.scale.set(
+      0.95 + rng() * 0.75,
+      0.85 + rng() * 1.05,
+      0.8 + rng() * 0.45,
+    );
+    // Align receding stepped buttresses parallel to the carved canyon gorge
+    dummy.rotation.set(
+      0,
+      Math.atan2(-rt.x * side, -rt.z * side) + (rng() - 0.5) * 0.28,
+      0,
+    );
     dummy.updateMatrix();
     canyonWallMesh.setMatrixAt(cwIdx++, dummy.matrix);
   }

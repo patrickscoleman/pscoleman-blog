@@ -784,25 +784,29 @@ export function createMarineWildlifeSystem(
         dolphins[i].rotation.z = Math.sin(ph * 0.9) * 0.18;
       }
 
-      // Dynamic-soaring albatross & seagulls (long banked wave-trough glides + rare slow wingbeats)
+      // Dynamic-soaring albatross & seagulls (Lissajous wave-trough S-glides + skewed beats + body heave)
       for (let i = 0; i < seabirds.length; i++) {
         const sb = seabirds[i];
-        const a = elapsed * (0.26 + i * 0.035) + i * 1.3;
+        const spd = 0.25 + i * 0.032;
+        const a = elapsed * spd + i * 1.3;
         const r = 16 + i * 4.5;
+        const x = oceanCenter.x + Math.cos(a) * r + Math.sin(a * 0.6) * 5.2;
+        const z = oceanCenter.z + Math.sin(a) * r * 0.88;
         const swoopY = 2.6 + i * 1.4 + Math.sin(a * 2.0) * 3.4;
-        const climbSlope = Math.cos(a * 2.0);
-        sb.group.position.set(
-          oceanCenter.x + Math.cos(a) * r,
-          oceanCenter.y + swoopY,
-          oceanCenter.z + Math.sin(a) * r,
-        );
-        sb.group.rotation.y = -a;
-        sb.group.rotation.x = -climbSlope * 0.22;
-        sb.group.rotation.z = climbSlope * 0.52;
-        // Rare corrective wingbeats when climbing out of wave trough; locked soaring dihedral otherwise
+        const vx = -Math.sin(a) * r * spd + Math.cos(a * 0.6) * 3.12 * spd;
+        const vz = Math.cos(a) * r * 0.88 * spd;
+        const vy = Math.cos(a * 2.0) * 6.8 * spd;
         const flapEnv =
           Math.max(0, Math.sin(elapsed * 0.45 + i * 2.1) - 0.65) * 2.85;
-        const wingAngle = 0.08 + Math.sin(elapsed * 5.2 + i) * 0.32 * flapEnv;
+        const bPhi = elapsed * 5.2 + i;
+        const heave = -Math.sin(bPhi) * 0.07 * flapEnv;
+        sb.group.position.set(x, oceanCenter.y + swoopY + heave, z);
+        sb.group.rotation.y = Math.atan2(vx, vz);
+        sb.group.rotation.x =
+          -Math.atan2(vy, Math.max(0.5, Math.hypot(vx, vz))) * 0.55;
+        sb.group.rotation.z = Math.cos(a * 2.0) * 0.52;
+        const wingAngle =
+          0.08 + Math.sin(bPhi + 0.34 * Math.sin(bPhi)) * 0.34 * flapEnv;
         sb.leftWing.rotation.z = wingAngle;
         sb.rightWing.rotation.z = -wingAngle;
       }
