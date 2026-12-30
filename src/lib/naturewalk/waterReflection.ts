@@ -332,7 +332,7 @@ export function createBinghamLavaMesh(center: THREE.Vector3): {
         vec3 c = mix(crust, crimson, smoothstep(0.18, 0.42, temp));
         c = mix(c, molten, smoothstep(0.40, 0.70, temp));
         c = mix(c, incand, smoothstep(0.68, 0.94, temp));
-        return c * 1.35;
+        return c * 1.95;
       }
 
       void main() {
@@ -389,29 +389,32 @@ export function createVolcanicFlamePlumes(
 } {
   const group = new THREE.Group();
 
-  // --- LAYER 1: SHARP-SILHOUETTE JAGGED MULTI-TONGUE FLAMES (ASCII-Readable!) ---
+  // --- LAYER 1: DE-SYNCHRONIZED KELVIN-HELMHOLTZ PINCHED FLAME TONGUES + EMBER BED ---
   const flameGeo = new THREE.PlaneGeometry(2.1 * scale, 5.2 * scale, 1, 1);
   flameGeo.translate(0, 2.5 * scale, 0);
 
-  const material = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    uniforms: {
-      uTime: { value: 0 },
-      uWindBend: { value: 0 },
-    },
-    vertexShader: /* glsl */ `
+  const createFlameMaterial = (phaseOffset: number) =>
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uTime: { value: 0 },
+        uWindBend: { value: 0 },
+        uPhase: { value: phaseOffset },
+      },
+      vertexShader: /* glsl */ `
       varying vec2 vUv;
       void main() {
         vUv = uv;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
-    fragmentShader: /* glsl */ `
+      fragmentShader: /* glsl */ `
       uniform float uTime;
       uniform float uWindBend;
+      uniform float uPhase;
       varying vec2 vUv;
 
       float hash(vec2 p) {
@@ -439,7 +442,6 @@ export function createVolcanicFlamePlumes(
         return v;
       }
 
-      // 2D finite-difference curl of scalar streamfunction Ψ
       vec2 curlNoise(vec2 p) {
         float e = 0.06;
         float dPsiDy = (fbm(p + vec2(0.0, e)) - fbm(p - vec2(0.0, e))) / (2.0 * e);
@@ -449,45 +451,85 @@ export function createVolcanicFlamePlumes(
 
       void main() {
         vec2 uv = vUv;
-        // Lean flame smoothly with shared OU wind gust
-        float bend = uWindBend * uv.y * uv.y * 0.22;
+        float t = uTime + uPhase * 7.3;
+        float bend = uWindBend * uv.y * uv.y * 0.26;
         float cx = uv.x - 0.5 - bend;
 
-        // High-frequency jagged flame licks breaking the silhouette into crisp ASCII tips (^ / \ ! *)
-        vec2 sampleP = vec2(cx * 4.4, uv.y * 3.8 - uTime * 3.4);
-        vec2 curl = curlNoise(sampleP) * (0.16 + 0.38 * uv.y);
-        float turb = fbm(sampleP * 1.65 + curl * 2.5);
-        float jagged = fbm(vec2((cx + curl.x * 0.7) * 7.8, uv.y * 5.6 - uTime * 5.2));
+        vec2 sampleP = vec2(cx * 4.8 + uPhase * 2.1, uv.y * 4.2 - t * 3.8);
+        vec2 curl = curlNoise(sampleP) * (0.18 + 0.44 * uv.y);
+        float turb = fbm(sampleP * 1.85 + curl * 2.8);
+        float pinch = fbm(vec2((cx + curl.x * 0.85) * 9.5 + uPhase * 3.7, uv.y * 6.8 - t * 6.2));
 
-        // Narrow dancing flame tongues + incandescent base oxidation core
-        float coneWidth = mix(0.36, 0.04, pow(uv.y, 0.75));
-        float dist = abs(cx + curl.x * 0.28);
-        float coreMask = smoothstep(coneWidth, 0.0, dist) * exp(-uv.y * 1.45);
-        float tongueMask = smoothstep(coneWidth * 1.45, 0.0, dist) * smoothstep(0.46, 0.84, jagged) * exp(-uv.y * 0.85);
+        float coneWidth = mix(0.34, 0.03, pow(uv.y, 0.72));
+        float dist = abs(cx + curl.x * 0.32);
+        float coreMask = smoothstep(coneWidth, 0.0, dist) * exp(-uv.y * 1.55);
+        float tongueMask = smoothstep(coneWidth * 1.55, 0.0, dist) * smoothstep(0.48, 0.82, pinch) * exp(-uv.y * 0.78);
+        float detached = smoothstep(0.45, 0.85, uv.y) * smoothstep(0.68, 0.90, pinch) * smoothstep(0.24, 0.0, dist) * 0.72;
 
-        float baseFade = smoothstep(0.0, 0.07, uv.y);
-        float temp = clamp((coreMask * (0.62 + turb * 0.95) + tongueMask * 0.78) * baseFade, 0.0, 1.0);
-        if (temp < 0.08) discard;
+        float baseFade = smoothstep(0.0, 0.06, uv.y);
+        float temp = clamp((coreMask * (0.65 + turb * 1.05) + tongueMask * 0.85 + detached) * baseFade, 0.0, 1.0);
+        if (temp < 0.09) discard;
 
-        // True thermal ramp: blue-white base oxidation core -> bright gold -> vivid orange -> deep crimson tips
-        vec3 crimson = vec3(0.88, 0.12, 0.02);
-        vec3 orange = vec3(1.0, 0.44, 0.05);
-        vec3 gold = vec3(1.0, 0.88, 0.36);
-        vec3 blueWhite = vec3(0.92, 0.96, 1.0);
+        // HDR Blackbody thermal ramp (values > 1.0 drive selective HDR corona glow in Pass 3!)
+        vec3 crimson = vec3(0.92, 0.10, 0.01);
+        vec3 orange = vec3(1.25, 0.46, 0.04);
+        vec3 gold = vec3(1.85, 1.38, 0.45);
+        vec3 blueWhite = vec3(2.2, 2.35, 2.8);
 
-        vec3 col = mix(crimson, orange, smoothstep(0.12, 0.44, temp));
-        col = mix(col, gold, smoothstep(0.44, 0.74, temp));
-        float baseCore = smoothstep(0.24, 0.04, uv.y) * smoothstep(0.65, 0.92, temp);
-        col = mix(col, blueWhite, baseCore * 0.75);
+        vec3 col = mix(crimson, orange, smoothstep(0.14, 0.44, temp));
+        col = mix(col, gold, smoothstep(0.44, 0.76, temp));
+        float baseCore = smoothstep(0.22, 0.03, uv.y) * smoothstep(0.62, 0.92, temp);
+        col = mix(col, blueWhite, baseCore * 0.72);
 
-        gl_FragColor = vec4(col * 1.48, temp * 0.95);
+        gl_FragColor = vec4(col * (1.15 + temp * 0.95), temp * 0.96);
+      }
+    `,
+    });
+
+  const flameMaterials: THREE.ShaderMaterial[] = [
+    createFlameMaterial(0.0),
+    createFlameMaterial(1.37),
+    createFlameMaterial(2.91),
+  ];
+  const material = flameMaterials[0];
+
+  // Glowing charred-coal ember bed anchoring the base of each fire vent
+  const coalGeo = new THREE.CircleGeometry(1.15 * scale, 20);
+  coalGeo.rotateX(-Math.PI / 2);
+  const coalMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec2 vLocal;
+      void main() {
+        vLocal = position.xz;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      varying vec2 vLocal;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vnoise(vec2 p) {
+        vec2 i = floor(p); vec2 f = fract(p); vec2 u = f*f*(3.0-2.0*f);
+        return mix(mix(hash(i), hash(i+vec2(1,0)), u.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), u.x), u.y);
+      }
+      void main() {
+        float r = length(vLocal);
+        float radial = smoothstep(1.15, 0.12, r);
+        float cracks = vnoise(vLocal * 4.5 + vec2(uTime * 0.25, -uTime * 0.18));
+        float pulse = 0.78 + 0.22 * sin(uTime * 3.1 + cracks * 6.0);
+        float glow = smoothstep(0.32, 0.78, cracks) * radial * pulse;
+        vec3 col = mix(vec3(0.22, 0.05, 0.02), vec3(2.1, 0.92, 0.22), glow);
+        gl_FragColor = vec4(col, radial * 0.92);
       }
     `,
   });
 
-  // --- LAYER 2: BILLOWING VOLUMETRIC RISING SMOKE PLUMES ---
-  const smokeGeo = new THREE.PlaneGeometry(4.6 * scale, 10.5 * scale, 1, 1);
-  smokeGeo.translate(0, 6.2 * scale, 0);
+  // --- LAYER 2: HIGHER-CONTRAST BILLOWING CHARCOAL SMOKE PLUMES ---
+  const smokeGeo = new THREE.PlaneGeometry(4.4 * scale, 10.5 * scale, 1, 1);
+  smokeGeo.translate(0, 6.8 * scale, 0);
 
   const smokeMaterial = new THREE.ShaderMaterial({
     transparent: true,
@@ -536,40 +578,41 @@ export function createVolcanicFlamePlumes(
 
       void main() {
         vec2 uv = vUv;
-        // Expanding buoyant smoke plume with Karman vortex sway + wind drift
-        float karman = sin(uv.y * 5.2 - uTime * 1.35) * 0.07 * uv.y;
-        float bend = uWindBend * pow(uv.y, 1.35) * 0.32;
+        float karman = sin(uv.y * 5.6 - uTime * 1.45) * 0.08 * uv.y;
+        float bend = uWindBend * pow(uv.y, 1.35) * 0.36;
         float cx = uv.x - 0.5 - bend - karman;
 
-        // Radius expands as smoke cools: r(y) = r0 * (1 + alpha * y)
-        float radius = mix(0.18, 0.48, pow(uv.y, 0.72));
+        float radius = mix(0.16, 0.46, pow(uv.y, 0.72));
         float radial = smoothstep(radius, 0.0, abs(cx));
 
-        float billow = fbm(vec2(cx * 3.8 + uTime * 0.14, uv.y * 3.6 - uTime * 0.85));
-        float wisps = fbm(vec2(cx * 6.5 - uTime * 0.22, uv.y * 5.2 - uTime * 1.25));
-        float density = radial * smoothstep(0.28, 0.78, billow * 0.68 + wisps * 0.42);
-        density *= smoothstep(0.0, 0.18, uv.y) * smoothstep(1.0, 0.35, uv.y);
+        float billow = fbm(vec2(cx * 4.2 + uTime * 0.16, uv.y * 3.8 - uTime * 0.92));
+        float wisps = fbm(vec2(cx * 7.2 - uTime * 0.24, uv.y * 5.6 - uTime * 1.35));
+        float density = radial * smoothstep(0.32, 0.80, billow * 0.65 + wisps * 0.45);
+        density *= smoothstep(0.04, 0.24, uv.y) * smoothstep(1.0, 0.35, uv.y);
 
         if (density < 0.03) discard;
 
-        // Distinct high-contrast dark-charcoal smoke billowing leeward above flames
-        vec3 emberUnderlit = vec3(0.46, 0.22, 0.12);
-        vec3 coolSmoke = vec3(0.24, 0.27, 0.31);
-        vec3 col = mix(emberUnderlit, coolSmoke, smoothstep(0.08, 0.42, uv.y));
-        col += vec3(0.12, 0.14, 0.17) * wisps;
+        vec3 emberUnderlit = vec3(0.58, 0.24, 0.10);
+        vec3 coolSmoke = vec3(0.16, 0.19, 0.24);
+        vec3 col = mix(emberUnderlit, coolSmoke, smoothstep(0.06, 0.36, uv.y));
+        col += vec3(0.10, 0.12, 0.16) * wisps;
 
-        gl_FragColor = vec4(col, density * 0.72);
+        gl_FragColor = vec4(col, density * 0.76);
       }
     `,
   });
 
-  // 3-way 60° star-crossed ribbons for true volumetric look from every camera angle
+  // 3-way 60° star-crossed de-synchronized ribbons + anchored ember bed
   for (const pos of ventPositions) {
+    const coalMesh = new THREE.Mesh(coalGeo, coalMat);
+    coalMesh.position.set(pos.x, pos.y + 0.06, pos.z);
+    group.add(coalMesh);
     for (let k = 0; k < 3; k++) {
       const ang = (k / 3) * Math.PI;
-      const fMesh = new THREE.Mesh(flameGeo, material);
+      const fMesh = new THREE.Mesh(flameGeo, flameMaterials[k]);
       fMesh.position.copy(pos);
       fMesh.rotation.y = ang;
+      fMesh.scale.set(0.92 + k * 0.08, 0.94 + (k % 2) * 0.12, 1.0);
       const sMesh = new THREE.Mesh(smokeGeo, smokeMaterial);
       sMesh.position.copy(pos);
       sMesh.rotation.y = ang + 0.35;
@@ -577,33 +620,32 @@ export function createVolcanicFlamePlumes(
     }
   }
 
-  // --- LAYER 3: SPIRALLING RISING SPARKS ---
-  const sparksPerVent = 14;
+  // --- LAYER 3: 60 FINE VELOCITY-STRETCHED MICRO-EMBER STREAKS PER VENT (ZERO CUBES!) ---
+  const sparksPerVent = 60;
   const totalSparks = ventPositions.length * sparksPerVent;
-  const sparkPos = new Float32Array(totalSparks * 3);
-  const sparkMeta = new Float32Array(totalSparks * 3); // [ventIdx, age01, phase]
+  const sparkPos = new Float32Array(totalSparks * 6);
+  const sparkColors = new Float32Array(totalSparks * 6);
+  const sparkMeta = new Float32Array(totalSparks * 4);
   for (let v = 0; v < ventPositions.length; v++) {
     for (let s = 0; s < sparksPerVent; s++) {
       const idx = v * sparksPerVent + s;
-      sparkMeta[idx * 3] = v;
-      sparkMeta[idx * 3 + 1] = Math.random();
-      sparkMeta[idx * 3 + 2] = Math.random() * Math.PI * 2;
-      sparkPos[idx * 3] = ventPositions[v].x;
-      sparkPos[idx * 3 + 1] = ventPositions[v].y;
-      sparkPos[idx * 3 + 2] = ventPositions[v].z;
+      sparkMeta[idx * 4] = v;
+      sparkMeta[idx * 4 + 1] = Math.random();
+      sparkMeta[idx * 4 + 2] = Math.random() * Math.PI * 2;
+      sparkMeta[idx * 4 + 3] = 0.65 + Math.random() * 0.95;
     }
   }
   const sparkGeo = new THREE.BufferGeometry();
   sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
-  const sparkMat = new THREE.PointsMaterial({
-    color: 0xffc45c,
-    size: 0.14 * scale,
+  sparkGeo.setAttribute('color', new THREE.BufferAttribute(sparkColors, 3));
+  const sparkMat = new THREE.LineBasicMaterial({
+    vertexColors: true,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.95,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-  const sparks = new THREE.Points(sparkGeo, sparkMat);
+  const sparks = new THREE.LineSegments(sparkGeo, sparkMat);
   group.add(sparks);
 
   const update = (
@@ -612,35 +654,65 @@ export function createVolcanicFlamePlumes(
     windX: number,
     windZ: number,
   ) => {
-    material.uniforms.uTime.value = elapsed;
-    smokeMaterial.uniforms.uTime.value = elapsed;
     const bend = THREE.MathUtils.clamp((windX + windZ * 0.5) * 0.18, -1.2, 1.2);
-    material.uniforms.uWindBend.value = bend;
+    for (let m = 0; m < flameMaterials.length; m++) {
+      flameMaterials[m].uniforms.uTime.value = elapsed;
+      flameMaterials[m].uniforms.uWindBend.value = bend;
+    }
+    coalMat.uniforms.uTime.value = elapsed;
+    smokeMaterial.uniforms.uTime.value = elapsed;
     smokeMaterial.uniforms.uWindBend.value = bend;
 
-    const attr = sparkGeo.attributes.position as THREE.BufferAttribute;
+    const posAttr = sparkGeo.attributes.position as THREE.BufferAttribute;
+    const colAttr = sparkGeo.attributes.color as THREE.BufferAttribute;
     for (let i = 0; i < totalSparks; i++) {
-      const vIdx = sparkMeta[i * 3];
-      let age = sparkMeta[i * 3 + 1] + delta * (0.28 + (i % 5) * 0.05);
+      const vIdx = sparkMeta[i * 4];
+      const spMul = sparkMeta[i * 4 + 3];
+      let age = sparkMeta[i * 4 + 1] + delta * 0.36 * spMul;
       if (age >= 1.0) age -= 1.0;
-      sparkMeta[i * 3 + 1] = age;
-      const ph = sparkMeta[i * 3 + 2];
+      sparkMeta[i * 4 + 1] = age;
+      const ph = sparkMeta[i * 4 + 2];
       const base = ventPositions[vIdx];
 
-      const height = age * 7.2 * scale;
-      const swirlR = (0.35 + age * 1.45) * scale;
-      const sx =
-        base.x +
-        Math.cos(elapsed * 2.2 + ph + age * 4.5) * swirlR +
-        windX * age * 0.35;
-      const sy = base.y + 0.4 * scale + height;
-      const sz =
-        base.z +
-        Math.sin(elapsed * 2.0 + ph + age * 4.2) * swirlR +
-        windZ * age * 0.35;
-      attr.setXYZ(i, sx, sy, sz);
+      const height = age * (6.2 + (i % 7) * 0.45) * scale;
+      const swirlR = (0.18 + Math.pow(age, 0.85) * 1.45) * scale;
+      const ang = elapsed * (2.6 + (i % 5) * 0.4) + ph + age * 5.8;
+      const sx = base.x + Math.cos(ang) * swirlR + windX * age * age * 0.55;
+      const sy = base.y + 0.18 + height;
+      const sz = base.z + Math.sin(ang) * swirlR + windZ * age * age * 0.55;
+
+      const tailLen = (0.18 + 0.16 * spMul) * scale;
+      const tx = sx - Math.sin(ang) * 0.09 * scale - windX * 0.05;
+      const ty = sy - tailLen;
+      const tz = sz + Math.cos(ang) * 0.09 * scale - windZ * 0.05;
+
+      posAttr.setXYZ(i * 2, sx, sy, sz);
+      posAttr.setXYZ(i * 2 + 1, tx, ty, tz);
+
+      // Planck blackbody cooling + flicker (HDR values > 1.0 on hot fresh sparks!)
+      const flicker = 0.7 + 0.3 * Math.sin(elapsed * 24 + ph * 9);
+      const fade = (1 - age) * flicker;
+      let r: number;
+      let g: number;
+      let b: number;
+      if (age < 0.25) {
+        r = 2.4 * fade;
+        g = 2.1 * fade;
+        b = 1.25 * fade;
+      } else if (age < 0.6) {
+        r = 1.9 * fade;
+        g = 0.92 * fade;
+        b = 0.18 * fade;
+      } else {
+        r = 1.25 * fade;
+        g = 0.24 * fade;
+        b = 0.04 * fade;
+      }
+      colAttr.setXYZ(i * 2, r, g, b);
+      colAttr.setXYZ(i * 2 + 1, r * 0.35, g * 0.25, b * 0.2);
     }
-    attr.needsUpdate = true;
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
   };
 
   return {
@@ -650,10 +722,12 @@ export function createVolcanicFlamePlumes(
     update,
     dispose: () => {
       flameGeo.dispose();
+      coalGeo.dispose();
+      coalMat.dispose();
+      for (const fm of flameMaterials) fm.dispose();
       smokeGeo.dispose();
-      sparkGeo.dispose();
-      material.dispose();
       smokeMaterial.dispose();
+      sparkGeo.dispose();
       sparkMat.dispose();
     },
   };

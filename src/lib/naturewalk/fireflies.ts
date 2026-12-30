@@ -249,7 +249,7 @@ export class FireflySystem {
           vec3 core = vec3(1.0, 0.96, 0.70);
           vec3 halo = vec3(0.96, 0.76, 0.28);
           vec3 col = mix(halo, core, smoothstep(0.25, 0.88, glow));
-          gl_FragColor = vec4(col * vIntensity * uGlowBoost * 2.1, glow * vIntensity);
+          gl_FragColor = vec4(col * vIntensity * uGlowBoost * 2.65, glow * vIntensity);
         }
       `,
     });
