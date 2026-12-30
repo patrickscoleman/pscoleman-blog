@@ -1914,20 +1914,574 @@ export function createWatcherCloakGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-/** 19. POISSON-DISC WILDFLOWER / LAVENDER HEATHER TUFT (Rolling Downs & Lavender Moor) */
+/** Helper: paint a BufferGeometry with a vertical or uniform vertex color gradient */
+function paintFlowerPart(
+  geo: THREE.BufferGeometry,
+  colBottom: THREE.Color,
+  colTop?: THREE.Color,
+): THREE.BufferGeometry {
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const colors = new Float32Array(pos.count * 3);
+  let yMin = Infinity;
+  let yMax = -Infinity;
+  if (colTop) {
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i);
+      if (y < yMin) yMin = y;
+      if (y > yMax) yMax = y;
+    }
+  }
+  const span = Math.max(0.001, yMax - yMin);
+  const tmp = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    if (colTop) {
+      const t = THREE.MathUtils.clamp((pos.getY(i) - yMin) / span, 0, 1);
+      tmp.copy(colBottom).lerp(colTop, t);
+    } else {
+      tmp.copy(colBottom);
+    }
+    colors[i * 3] = tmp.r;
+    colors[i * 3 + 1] = tmp.g;
+    colors[i * 3 + 2] = tmp.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
+
+/** Build an Euler-Bernoulli curved stem x(t) = delta * t^1.8 */
+function buildCurvedStem(
+  height: number,
+  leanX: number,
+  leanZ: number,
+  rBase: number,
+  rTip: number,
+  colBase: THREE.Color,
+  colTip: THREE.Color,
+): { geo: THREE.BufferGeometry; tip: THREE.Vector3; dir: THREE.Vector3 } {
+  const pts: THREE.Vector3[] = [];
+  const segs = 5;
+  for (let s = 0; s <= segs; s++) {
+    const t = s / segs;
+    const bend = Math.pow(t, 1.8);
+    pts.push(new THREE.Vector3(leanX * bend, height * t, leanZ * bend));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const tube = new THREE.TubeGeometry(curve, 6, (rBase + rTip) * 0.5, 4, false);
+  const pos = tube.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    const t = THREE.MathUtils.clamp(y / Math.max(0.01, height), 0, 1);
+    const center = curve.getPoint(t);
+    const taper = THREE.MathUtils.lerp(rBase, rTip, t) / ((rBase + rTip) * 0.5);
+    pos.setXYZ(
+      i,
+      center.x + (pos.getX(i) - center.x) * taper,
+      y,
+      center.z + (pos.getZ(i) - center.z) * taper,
+    );
+  }
+  tube.computeVertexNormals();
+  paintFlowerPart(tube, colBase, colTip);
+  const tip = pts[pts.length - 1];
+  const dir = tip
+    .clone()
+    .sub(pts[pts.length - 2])
+    .normalize();
+  return { geo: tube, tip, dir };
+}
+
+/** Build a cupped quadratic-Bezier botanical petal ribbon with transverse cupping z = k*v^2 */
+function buildCuppedPetal(
+  length: number,
+  width: number,
+  arch: number,
+  cup: number,
+  colThroat: THREE.Color,
+  colTip: THREE.Color,
+): THREE.BufferGeometry {
+  const uSegs = 4;
+  const vSegs = 2;
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+  const tmp = new THREE.Color();
+
+  for (let iu = 0; iu <= uSegs; iu++) {
+    const u = iu / uSegs;
+    // Smooth lanceolate width envelope: sin(pi * u^0.75)
+    const halfW = width * 0.5 * Math.sin(Math.PI * Math.pow(u, 0.72));
+    const x = u * length;
+    const yArch = Math.sin(u * Math.PI) * arch - u * u * arch * 0.35;
+    tmp.copy(colThroat).lerp(colTip, Math.pow(u, 0.8));
+
+    for (let iv = 0; iv <= vSegs; iv++) {
+      const v = (iv / vSegs) * 2 - 1; // -1..1 across petal width
+      const z = v * halfW;
+      const yCup = cup * v * v * Math.sin(u * Math.PI);
+      positions.push(x, yArch + yCup, z);
+      colors.push(tmp.r, tmp.g, tmp.b);
+    }
+  }
+  const stride = vSegs + 1;
+  for (let iu = 0; iu < uSegs; iu++) {
+    for (let iv = 0; iv < vSegs; iv++) {
+      const a = iu * stride + iv;
+      const b = (iu + 1) * stride + iv;
+      const c = (iu + 1) * stride + (iv + 1);
+      const d = iu * stride + (iv + 1);
+      indices.push(a, b, d, b, c, d);
+      // Back face so petals read cleanly from every camera angle
+      indices.push(a, d, b, b, d, c);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5)); // 137.507764°
+
+/**
+ * 19A. VOGEL-SPIRAL PHYLLOTAXIS MEADOW ASTER / MOON-DAISY
+ * Golden-angle pollen disc (r_n = c*sqrt(n), theta_n = n*137.508°), cupped Bezier ray petals,
+ * and Euler-Bernoulli cantilever curved stems with lanceolate basal leaves.
+ */
 export function createWildflowerTuftGeometry(seed = 709): THREE.BufferGeometry {
   const rng = createRng(seed);
   const parts: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + rng() * 0.4;
-    const r = 0.15 + rng() * 0.35;
-    const h = 0.45 + rng() * 0.45;
-    const stem = new THREE.CylinderGeometry(0.015, 0.025, h, 4);
-    stem.translate(Math.cos(a) * r, h * 0.5, Math.sin(a) * r);
-    const bloom = new THREE.SphereGeometry(0.11 + rng() * 0.06, 6, 5);
-    bloom.translate(Math.cos(a) * r, h, Math.sin(a) * r);
-    parts.push(stem, bloom);
+  const cStemBase = new THREE.Color(0x244c30);
+  const cStemTip = new THREE.Color(0x467e4a);
+  const cLeafTip = new THREE.Color(0x528e54);
+  const cPollenCore = new THREE.Color(0xdc9a28);
+  const cPollenTip = new THREE.Color(0xffe67a);
+  const cPetalThroat = new THREE.Color(0xd8e0cc);
+  const cPetalTip = new THREE.Color(0xfafcf8);
+  const up = new THREE.Vector3(0, 1, 0);
+
+  for (let s = 0; s < 3; s++) {
+    const az = (s / 3) * Math.PI * 2 + rng() * 0.65;
+    const baseR = 0.08 + rng() * 0.14;
+    const bx = Math.cos(az) * baseR;
+    const bz = Math.sin(az) * baseR;
+    const h = 0.56 + rng() * 0.34;
+    const lean = 0.14 + rng() * 0.14;
+    const {
+      geo: stemGeo,
+      tip,
+      dir,
+    } = buildCurvedStem(
+      h,
+      Math.cos(az) * lean,
+      Math.sin(az) * lean,
+      0.018,
+      0.01,
+      cStemBase,
+      cStemTip,
+    );
+    stemGeo.translate(bx, 0, bz);
+    parts.push(stemGeo);
+
+    // Paired lanceolate basal leaves
+    for (let lf = 0; lf < 2; lf++) {
+      const leaf = buildCuppedPetal(
+        0.24 + rng() * 0.09,
+        0.065,
+        0.045,
+        0.015,
+        cStemBase,
+        cLeafTip,
+      );
+      leaf.rotateZ(0.45 + rng() * 0.25);
+      leaf.rotateY(az + (lf === 0 ? 1.1 : -1.1));
+      leaf.translate(bx, 0.06 + lf * 0.05, bz);
+      parts.push(leaf);
+    }
+
+    // Orient flower head gently toward stem tip tangent
+    const headQuat = new THREE.Quaternion().setFromUnitVectors(up, dir);
+    const headMat = new THREE.Matrix4().compose(
+      new THREE.Vector3(bx + tip.x, tip.y, bz + tip.z),
+      headQuat,
+      new THREE.Vector3(1, 1, 1),
+    );
+
+    // Vogel's spiral phyllotaxis golden pollen disc (11 florets)
+    const discBase = paintFlowerPart(
+      new THREE.CylinderGeometry(0.062, 0.042, 0.026, 7),
+      cPollenCore,
+      cPollenTip,
+    );
+    discBase.applyMatrix4(headMat);
+    parts.push(discBase);
+
+    for (let n = 1; n <= 11; n++) {
+      const rn = 0.017 * Math.sqrt(n);
+      const th = n * GOLDEN_ANGLE;
+      const floret = paintFlowerPart(
+        new THREE.OctahedronGeometry(0.014, 0),
+        cPollenCore,
+        cPollenTip,
+      );
+      const domeY = 0.014 + (1 - n / 12) * 0.016;
+      floret.translate(Math.cos(th) * rn, domeY, Math.sin(th) * rn);
+      floret.applyMatrix4(headMat);
+      parts.push(floret);
+    }
+
+    // 10 cupped Bezier ray petals radiating around the pollen disc
+    const petalCount = 10;
+    const petalLen = 0.17 + rng() * 0.05;
+    for (let p = 0; p < petalCount; p++) {
+      const pa = (p / petalCount) * Math.PI * 2 + rng() * 0.08;
+      const petal = buildCuppedPetal(
+        petalLen,
+        0.052,
+        0.028,
+        0.014,
+        cPetalThroat,
+        cPetalTip,
+      );
+      petal.rotateZ(0.14 + (p % 2) * 0.08);
+      petal.rotateY(pa);
+      petal.translate(Math.cos(pa) * 0.045, 0.008, -Math.sin(pa) * 0.045);
+      petal.applyMatrix4(headMat);
+      parts.push(petal);
+    }
   }
+  return mergeBufferGeometries(parts);
+}
+
+/**
+ * 19B. FIBONACCI-WHORLED LAVENDER & HEATHER SPIKES
+ * Golden-angle raceme florets (theta_k = k*137.508°) with exponential bud taper s(y) = s0*e^(-alpha*y)
+ * and silvery-sage radiating basal leaves.
+ */
+export function createLavenderSpikeGeometry(seed = 713): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const cSageBase = new THREE.Color(0x365242);
+  const cSageTip = new THREE.Color(0x628c70);
+  const cCalyx = new THREE.Color(0x5c3c8e);
+  const cFloret = new THREE.Color(0xb88cff);
+  const cBudTip = new THREE.Color(0xe4ccff);
+
+  // Silvery-sage basal leaf rosette
+  for (let lf = 0; lf < 6; lf++) {
+    const la = (lf / 6) * Math.PI * 2 + rng() * 0.3;
+    const leaf = buildCuppedPetal(
+      0.26 + rng() * 0.08,
+      0.04,
+      0.055,
+      0.01,
+      cSageBase,
+      cSageTip,
+    );
+    leaf.rotateZ(0.62 + rng() * 0.25);
+    leaf.rotateY(la);
+    leaf.translate(0, 0.03, 0);
+    parts.push(leaf);
+  }
+
+  for (let s = 0; s < 4; s++) {
+    const az = (s / 4) * Math.PI * 2 + rng() * 0.5;
+    const r0 = 0.04 + rng() * 0.08;
+    const bx = Math.cos(az) * r0;
+    const bz = Math.sin(az) * r0;
+    const h = 0.68 + rng() * 0.34;
+    const lean = 0.09 + rng() * 0.1;
+    const { geo: stalkGeo } = buildCurvedStem(
+      h,
+      Math.cos(az) * lean,
+      Math.sin(az) * lean,
+      0.014,
+      0.007,
+      cSageBase,
+      cSageTip,
+    );
+    stalkGeo.translate(bx, 0, bz);
+    parts.push(stalkGeo);
+
+    // 11 Fibonacci-whorled verticillaster florets with exponential apex taper s(y) = s0 * exp(-alpha*u)
+    const florets = 11;
+    for (let k = 0; k < florets; k++) {
+      const u = k / (florets - 1); // 0 = bottom of spike, 1 = bud tip
+      const tStem = 0.44 + u * 0.56;
+      const bend = Math.pow(tStem, 1.8);
+      const sx = bx + Math.cos(az) * lean * bend;
+      const sy = h * tStem;
+      const sz = bz + Math.sin(az) * lean * bend;
+      const theta = k * GOLDEN_ANGLE + s * 1.1;
+      const taperScale = Math.exp(-0.95 * u);
+      const budR = 0.042 * taperScale;
+      const budH = 0.088 * taperScale;
+      const bud = paintFlowerPart(
+        new THREE.ConeGeometry(budR, budH, 5),
+        cCalyx,
+        u > 0.65 ? cBudTip : cFloret,
+      );
+      bud.rotateZ(0.45 * (1 - u * 0.5));
+      bud.rotateY(theta);
+      bud.translate(
+        sx + Math.cos(theta) * budR * 0.75,
+        sy,
+        sz + Math.sin(theta) * budR * 0.75,
+      );
+      parts.push(bud);
+    }
+  }
+  return mergeBufferGeometries(parts);
+}
+
+/**
+ * 19C. GIELIS SUPERFORMULA CUPPED MOON-LILY / CAMPANULA
+ * Polar superformula corolla r(theta) = (|cos(m*theta/4)|^n2 + |sin(m*theta/4)|^n3)^(-1/n1)
+ * extruded along a recurved trumpet profile with luminous golden anthers inside the throat.
+ */
+export function createSuperformulaLilyGeometry(
+  seed = 719,
+): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const cStemBase = new THREE.Color(0x224a32);
+  const cStemTip = new THREE.Color(0x40784e);
+  const cThroat = new THREE.Color(0x88b094);
+  const cCorollaMid = new THREE.Color(0xe6dfd6);
+  const cCorollaRim = new THREE.Color(0xfff6f2);
+  const cAnther = new THREE.Color(0xffd65c);
+  const up = new THREE.Vector3(0, 1, 0);
+
+  const superRadius = (
+    theta: number,
+    m: number,
+    n1: number,
+    n2: number,
+    n3: number,
+  ) => {
+    const t1 = Math.pow(Math.abs(Math.cos(m * theta * 0.25)), n2);
+    const t2 = Math.pow(Math.abs(Math.sin(m * theta * 0.25)), n3);
+    const denom = Math.pow(Math.max(0.0001, t1 + t2), 1 / n1);
+    return 1 / denom;
+  };
+
+  for (let s = 0; s < 2; s++) {
+    const az = s * Math.PI + rng() * 0.9;
+    const h = 0.62 + rng() * 0.26;
+    const lean = 0.16 + rng() * 0.12;
+    const {
+      geo: stemGeo,
+      tip,
+      dir,
+    } = buildCurvedStem(
+      h,
+      Math.cos(az) * lean,
+      Math.sin(az) * lean,
+      0.02,
+      0.012,
+      cStemBase,
+      cStemTip,
+    );
+    parts.push(stemGeo);
+
+    // Broad arching woodland leaves
+    for (let lf = 0; lf < 2; lf++) {
+      const leaf = buildCuppedPetal(
+        0.3 + rng() * 0.08,
+        0.1,
+        0.07,
+        0.022,
+        cStemBase,
+        cStemTip,
+      );
+      leaf.rotateZ(0.42 + lf * 0.2);
+      leaf.rotateY(az + (lf === 0 ? 1.3 : -1.3));
+      leaf.translate(0, 0.08 + lf * 0.1, 0);
+      parts.push(leaf);
+    }
+
+    // Extrude Gielis superformula trumpet corolla (m=6 petals)
+    const uSegs = 6;
+    const thSegs = 18;
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const indices: number[] = [];
+    const tmp = new THREE.Color();
+
+    for (let iu = 0; iu <= uSegs; iu++) {
+      const u = iu / uSegs; // 0 = calyx base, 1 = recurved petal tips
+      // Trumpet flare profile with rolled-back lip
+      const flare = 0.022 + 0.185 * Math.pow(u, 1.35);
+      const yRing = u * 0.24 - Math.max(0, u - 0.72) * 0.07;
+      const lobeDepth = Math.pow(u, 1.15);
+      if (u < 0.45) {
+        tmp.copy(cThroat).lerp(cCorollaMid, u / 0.45);
+      } else {
+        tmp.copy(cCorollaMid).lerp(cCorollaRim, (u - 0.45) / 0.55);
+      }
+
+      for (let it = 0; it <= thSegs; it++) {
+        const theta = (it / thSegs) * Math.PI * 2;
+        const sf = superRadius(theta, 6, 1.5, 1.35, 1.35);
+        const r =
+          flare * THREE.MathUtils.lerp(1.0, 0.65 + sf * 0.55, lobeDepth);
+        positions.push(Math.cos(theta) * r, yRing, Math.sin(theta) * r);
+        colors.push(tmp.r, tmp.g, tmp.b);
+      }
+    }
+
+    const stride = thSegs + 1;
+    for (let iu = 0; iu < uSegs; iu++) {
+      for (let it = 0; it < thSegs; it++) {
+        const a = iu * stride + it;
+        const b = (iu + 1) * stride + it;
+        const c = (iu + 1) * stride + (it + 1);
+        const d = iu * stride + (it + 1);
+        indices.push(a, b, d, b, c, d);
+        indices.push(a, d, b, b, d, c);
+      }
+    }
+    const corolla = new THREE.BufferGeometry();
+    corolla.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(positions, 3),
+    );
+    corolla.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    corolla.setIndex(indices);
+    corolla.computeVertexNormals();
+
+    // Tilt bellflower slightly outward to catch moonlight
+    const headDir = dir
+      .clone()
+      .lerp(
+        new THREE.Vector3(Math.cos(az), 0.75, Math.sin(az)).normalize(),
+        0.35,
+      )
+      .normalize();
+    const headQuat = new THREE.Quaternion().setFromUnitVectors(up, headDir);
+    const headMat = new THREE.Matrix4().compose(
+      tip,
+      headQuat,
+      new THREE.Vector3(1, 1, 1),
+    );
+    corolla.applyMatrix4(headMat);
+    parts.push(corolla);
+
+    // 4 delicate golden anther tips inside the throat
+    for (let an = 0; an < 4; an++) {
+      const aa = (an / 4) * Math.PI * 2 + 0.4;
+      const anther = paintFlowerPart(
+        new THREE.OctahedronGeometry(0.018, 0),
+        cAnther,
+      );
+      anther.translate(Math.cos(aa) * 0.036, 0.14, Math.sin(aa) * 0.036);
+      anther.applyMatrix4(headMat);
+      parts.push(anther);
+    }
+  }
+  return mergeBufferGeometries(parts);
+}
+
+/**
+ * 19D. MULTI-TIER FIBONACCI WATER-LILY / LOTUS
+ * 3-tier nested Fibonacci petal whorls (beta = 24° -> 50° -> 74°) surrounding a golden stamen crown
+ * resting on a notched floating pad.
+ */
+export function createLotusBloomGeometry(seed = 723): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const cPadDark = new THREE.Color(0x204e32);
+  const cPadLight = new THREE.Color(0x3a764c);
+  const cSepal = new THREE.Color(0xc2d6c4);
+  const cOuterPetal = new THREE.Color(0xeec4d4);
+  const cInnerPetal = new THREE.Color(0xfff4f8);
+  const cStamen = new THREE.Color(0xffcc48);
+
+  // Notched floating lily pad (320° disc leaving a V-cleft)
+  const pad = paintFlowerPart(
+    new THREE.CylinderGeometry(
+      0.46,
+      0.44,
+      0.022,
+      14,
+      1,
+      false,
+      0,
+      Math.PI * 1.82,
+    ),
+    cPadDark,
+    cPadLight,
+  );
+  pad.translate(0, 0.015, 0);
+  parts.push(pad);
+
+  // 3-tier Fibonacci petal whorls
+  const tiers: {
+    count: number;
+    len: number;
+    w: number;
+    tilt: number;
+    cA: THREE.Color;
+    cB: THREE.Color;
+    y: number;
+  }[] = [
+    {
+      count: 7,
+      len: 0.23,
+      w: 0.11,
+      tilt: 0.42,
+      cA: cSepal,
+      cB: cOuterPetal,
+      y: 0.035,
+    },
+    {
+      count: 7,
+      len: 0.2,
+      w: 0.1,
+      tilt: 0.86,
+      cA: cOuterPetal,
+      cB: cInnerPetal,
+      y: 0.048,
+    },
+    {
+      count: 5,
+      len: 0.15,
+      w: 0.08,
+      tilt: 1.24,
+      cA: cInnerPetal,
+      cB: cInnerPetal,
+      y: 0.06,
+    },
+  ];
+
+  tiers.forEach((tier, tIdx) => {
+    for (let p = 0; p < tier.count; p++) {
+      const a =
+        (p / tier.count) * Math.PI * 2 + tIdx * GOLDEN_ANGLE + rng() * 0.06;
+      const petal = buildCuppedPetal(
+        tier.len,
+        tier.w,
+        0.045,
+        0.028,
+        tier.cA,
+        tier.cB,
+      );
+      petal.rotateZ(tier.tilt);
+      petal.rotateY(a);
+      petal.translate(Math.cos(a) * 0.045, tier.y, -Math.sin(a) * 0.045);
+      parts.push(petal);
+    }
+  });
+
+  // Golden stamen crown
+  const crown = paintFlowerPart(
+    new THREE.SphereGeometry(0.052, 7, 5, 0, Math.PI * 2, 0, Math.PI * 0.65),
+    cStamen,
+  );
+  crown.translate(0, 0.06, 0);
+  parts.push(crown);
+
   return mergeBufferGeometries(parts);
 }
 
