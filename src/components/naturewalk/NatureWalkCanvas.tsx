@@ -346,12 +346,12 @@ export function NatureWalkCanvas() {
     }
   };
 
-  // Exact pixel-centered accessible hit-targets aligned over WebGL ASCII [ MAP ], [ SOUND ], [ FULL ], [ ART ]
+  // Exact pixel-centered accessible hit-targets aligned over WebGL ASCII [ MAP ], [ SOUND ], [ FULL ], [ INFO ], [ ART ]
   const cell = hud.hudCellCss || HUD_CELL_CSS_DESKTOP;
   const compact = hud.isCompact;
   const marginCells = compact ? 1 : 2;
-  const gapCells = 2;
-  const { mapLabel, soundLabel, fullLabel, exitLabel } =
+  const gapCells = compact ? 1 : 2;
+  const { mapLabel, soundLabel, fullLabel, infoLabel, exitLabel } =
     HudGrid.getButtonLabels(
       mapOpen,
       hud.soundEnabled,
@@ -363,19 +363,29 @@ export function NatureWalkCanvas() {
   const hitTop = Math.max(0, safeTopPx + cell * 0.2);
   const hitHeight = compact ? 44 : Math.max(28, cell * 2.6);
 
-  const exitWidth = Math.max(compact ? 42 : 0, (exitLabel.length + 1) * cell);
-  const fullWidth = Math.max(compact ? 38 : 0, (fullLabel.length + 1) * cell);
-  const soundWidth = Math.max(compact ? 38 : 0, (soundLabel.length + 1) * cell);
-  const mapWidth = Math.max(compact ? 44 : 0, (mapLabel.length + 1) * cell);
+  const exitWidth = Math.max(compact ? 38 : 0, (exitLabel.length + 1) * cell);
+  const infoWidth = Math.max(compact ? 32 : 0, (infoLabel.length + 1) * cell);
+  const fullWidth = Math.max(compact ? 32 : 0, (fullLabel.length + 1) * cell);
+  const soundWidth = Math.max(compact ? 34 : 0, (soundLabel.length + 1) * cell);
+  const mapWidth = Math.max(compact ? 42 : 0, (mapLabel.length + 1) * cell);
 
   const exitCenterFromRight = (marginCells + exitLabel.length * 0.5) * cell;
+  const infoCenterFromRight =
+    (marginCells + exitLabel.length + gapCells + infoLabel.length * 0.5) * cell;
   const fullCenterFromRight = zenFullscreen
     ? (marginCells + fullLabel.length * 0.5) * cell
-    : (marginCells + exitLabel.length + gapCells + fullLabel.length * 0.5) *
+    : (marginCells +
+        exitLabel.length +
+        gapCells +
+        infoLabel.length +
+        gapCells +
+        fullLabel.length * 0.5) *
       cell;
   const soundCenterFromRight =
     (marginCells +
       exitLabel.length +
+      gapCells +
+      infoLabel.length +
       gapCells +
       fullLabel.length +
       gapCells +
@@ -385,6 +395,8 @@ export function NatureWalkCanvas() {
     (marginCells +
       exitLabel.length +
       gapCells +
+      infoLabel.length +
+      gapCells +
       fullLabel.length +
       gapCells +
       soundLabel.length +
@@ -393,18 +405,22 @@ export function NatureWalkCanvas() {
     cell;
 
   const exitRight = Math.max(2, exitCenterFromRight - exitWidth * 0.5);
+  const infoRight = Math.max(
+    exitRight + exitWidth + 1,
+    infoCenterFromRight - infoWidth * 0.5,
+  );
   const fullRight = zenFullscreen
     ? Math.max(2, fullCenterFromRight - fullWidth * 0.5)
     : Math.max(
-        exitRight + exitWidth + 2,
+        infoRight + infoWidth + 1,
         fullCenterFromRight - fullWidth * 0.5,
       );
   const soundRight = Math.max(
-    fullRight + fullWidth + 2,
+    fullRight + fullWidth + 1,
     soundCenterFromRight - soundWidth * 0.5,
   );
   const mapRight = Math.max(
-    soundRight + soundWidth + 2,
+    soundRight + soundWidth + 1,
     mapCenterFromRight - mapWidth * 0.5,
   );
 
@@ -437,27 +453,14 @@ export function NatureWalkCanvas() {
         className={`nw-entry-overlay${entered ? ' nw-entry-overlay--hidden' : ''}`}
         aria-hidden={entered}
       >
-        <div className="nw-entry-nav">
-          <button
-            type="button"
-            className="nw-entry-exit"
-            tabIndex={entered ? -1 : 0}
-            onClick={(e) => {
-              e.stopPropagation();
-              router.push('/art/naturewalk/info');
-            }}
-          >
-            FIELD GUIDE
-          </button>
-          <button
-            type="button"
-            className="nw-entry-exit"
-            tabIndex={entered ? -1 : 0}
-            onClick={handleExitToArt}
-          >
-            ← ART
-          </button>
-        </div>
+        <button
+          type="button"
+          className="nw-entry-exit"
+          tabIndex={entered ? -1 : 0}
+          onClick={handleExitToArt}
+        >
+          ← ART
+        </button>
 
         <div className="nw-entry-card">
           <div className="nw-entry-title">NATURE WALK</div>
@@ -548,25 +551,50 @@ export function NatureWalkCanvas() {
       )}
 
       {entered && !zenFullscreen && (
-        <button
-          type="button"
-          aria-label="Back to Art index"
-          onClick={handleExitToArt}
-          onPointerDown={(e) => e.stopPropagation()}
-          onMouseEnter={() => engineRef.current?.setHudHover('exit')}
-          onMouseLeave={() => engineRef.current?.setHudHover(null)}
-          onFocus={() => engineRef.current?.setHudHover('exit')}
-          onBlur={() => engineRef.current?.setHudHover(null)}
-          style={{
-            top: `${hitTop}px`,
-            right: `${exitRight}px`,
-            width: `${exitWidth}px`,
-            height: `${hitHeight}px`,
-          }}
-          className="nw-hitbox"
-        >
-          {exitLabel}
-        </button>
+        <>
+          <button
+            type="button"
+            aria-label="Field Guide & Info"
+            onClick={(e) => {
+              e.stopPropagation();
+              router.push('/art/naturewalk/info');
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseEnter={() => engineRef.current?.setHudHover('info')}
+            onMouseLeave={() => engineRef.current?.setHudHover(null)}
+            onFocus={() => engineRef.current?.setHudHover('info')}
+            onBlur={() => engineRef.current?.setHudHover(null)}
+            style={{
+              top: `${hitTop}px`,
+              right: `${infoRight}px`,
+              width: `${infoWidth}px`,
+              height: `${hitHeight}px`,
+            }}
+            className="nw-hitbox"
+          >
+            {infoLabel}
+          </button>
+
+          <button
+            type="button"
+            aria-label="Back to Art index"
+            onClick={handleExitToArt}
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseEnter={() => engineRef.current?.setHudHover('exit')}
+            onMouseLeave={() => engineRef.current?.setHudHover(null)}
+            onFocus={() => engineRef.current?.setHudHover('exit')}
+            onBlur={() => engineRef.current?.setHudHover(null)}
+            style={{
+              top: `${hitTop}px`,
+              right: `${exitRight}px`,
+              width: `${exitWidth}px`,
+              height: `${hitHeight}px`,
+            }}
+            className="nw-hitbox"
+          >
+            {exitLabel}
+          </button>
+        </>
       )}
 
       <ProceduralMapModal
