@@ -336,6 +336,10 @@ export class WildlifeSystem {
   private foxLegs: ArticulatedLeg[] = [];
   private foxCurve!: THREE.CatmullRomCurve3;
   private foxT = 0;
+  private foxGaitPhase = 0;
+  private foxPrevX = 0;
+  private foxPrevZ = 0;
+  private foxInit = false;
   private foxPauseTimer = 5.5;
   private foxPaused = false;
 
@@ -1521,23 +1525,45 @@ export class WildlifeSystem {
 
       const moveDx = nx - this.stagGroup.position.x;
       const moveDz = nz - this.stagGroup.position.z;
-      if (moveDx * moveDx + moveDz * moveDz > 0.0001) {
+      const stepDist = Math.hypot(moveDx, moveDz);
+      const moveSpeed = delta > 0.0001 ? stepDist / delta : 0;
+      if (stepDist > 0.01) {
         this.stagGroup.rotation.y = Math.atan2(moveDx, moveDz);
       }
-      this.stagGroup.position.set(nx, ny, nz);
 
-      // 2-joint articulated quadruped gait (upper thigh + lower shin flexing with natural phase lag)
-      this.stagGaitPhase += delta * 8.2;
+      // Lock 2-joint quadruped stride phase directly to ground distance traveled (zero foot-skating / no running in place)
+      const strideAmp =
+        u < 1 ? THREE.MathUtils.clamp(moveSpeed / 3.8, 0, 1) : 0;
+      if (strideAmp > 0.04) {
+        this.stagGaitPhase += stepDist * 2.2;
+      }
+      const bodyHeave =
+        Math.abs(Math.sin(this.stagGaitPhase)) * 0.08 * strideAmp;
+      this.stagGroup.position.set(nx, ny + bodyHeave, nz);
+
       const offsets = [0, Math.PI, Math.PI * 0.5, Math.PI * 1.5];
+      const legBlend = 1 - Math.exp(-delta * 10);
       for (let l = 0; l < 4; l++) {
         const ph = this.stagGaitPhase + offsets[l];
         const isFront = l < 2;
-        this.stagLegs[l].upperPivot.rotation.x = Math.sin(ph) * 0.42;
+        const targetUpper =
+          strideAmp > 0.04 ? Math.sin(ph) * 0.42 * strideAmp : 0;
         // Front knees bend backward (+), hind hocks bend forward (-) on recovery stroke
-        const kneeBend = Math.max(0, Math.sin(ph - 0.85)) * 0.68;
-        this.stagLegs[l].lowerPivot.rotation.x = isFront
-          ? kneeBend
-          : -kneeBend * 0.75;
+        const kneeBend =
+          strideAmp > 0.04
+            ? Math.max(0, Math.sin(ph - 0.85)) * 0.68 * strideAmp
+            : 0;
+        const targetLower = isFront ? kneeBend : -kneeBend * 0.75;
+        this.stagLegs[l].upperPivot.rotation.x = THREE.MathUtils.lerp(
+          this.stagLegs[l].upperPivot.rotation.x,
+          targetUpper,
+          legBlend,
+        );
+        this.stagLegs[l].lowerPivot.rotation.x = THREE.MathUtils.lerp(
+          this.stagLegs[l].lowerPivot.rotation.x,
+          targetLower,
+          legBlend,
+        );
       }
 
       if (u >= 1) {
@@ -1545,6 +1571,10 @@ export class WildlifeSystem {
         if (this.stagResetTimer > 12 && distToStag > 34) {
           this.stagResetTimer = 0;
           this.placeStagInSector(Math.floor(this.rng() * 4));
+        } else if (this.stagResetTimer > 3.5 && distToStag > 15) {
+          this.stagResetTimer = 0;
+          this.stagStareTimer = 0;
+          this.stagState = 'grazing';
         }
       }
     }
@@ -1978,14 +2008,16 @@ export class WildlifeSystem {
         this.pathData.getTerrainHeight(l.group.position.x, l.group.position.z) +
         0.05 +
         bob;
-      l.group.rotation.y =
-        l.angle + (moving ? Math.sin(elapsed * 26 + l.phase) * 0.14 : 0);
+      if (moving) {
+        l.group.rotation.y =
+          Math.atan2(dx, dz) + Math.sin(elapsed * 26 + l.phase) * 0.14;
+      }
       l.tail.rotation.y = moving
         ? Math.sin(elapsed * 26 + l.phase - 1.2) * 0.48
         : Math.sin(elapsed * 1.6 + l.phase) * 0.08;
     }
 
-    // === 13. WOODLAND FOX (2-Beat Diagonal Trot + Stop-Listen Head Cock + Brush Tail Sway) ===
+    // === 13. WOODLAND FOX (Distance-Locked 2-Beat Diagonal Trot + Stop-Listen Head Cock) ===
     this.foxPauseTimer -= delta;
     if (this.foxPauseTimer <= 0) {
       this.foxPaused = !this.foxPaused;
@@ -1994,31 +2026,60 @@ export class WildlifeSystem {
         : 5.5 + this.rng() * 4.5;
     }
     if (!this.foxPaused) {
-      this.foxT = (this.foxT + delta * 0.045) % 1;
+      this.foxT = (this.foxT + delta * 0.052) % 1;
     }
     const fp = this.foxCurve.getPointAt(this.foxT);
     const ft = this.foxCurve.getTangentAt(this.foxT);
     const fy = this.pathData.getTerrainHeight(fp.x, fp.z);
-    const trotPhase = elapsed * 8.2;
-    const bounce = this.foxPaused ? 0 : Math.abs(Math.sin(trotPhase)) * 0.065;
+    if (!this.foxInit) {
+      this.foxPrevX = fp.x;
+      this.foxPrevZ = fp.z;
+      this.foxInit = true;
+    }
+    const foxStepDist = Math.hypot(fp.x - this.foxPrevX, fp.z - this.foxPrevZ);
+    this.foxPrevX = fp.x;
+    this.foxPrevZ = fp.z;
+    const foxSpeed = delta > 0.0001 ? foxStepDist / delta : 0;
+    const foxAmp = this.foxPaused
+      ? 0
+      : THREE.MathUtils.clamp(foxSpeed / 2.2, 0, 1);
+    if (foxAmp > 0.04) {
+      this.foxGaitPhase += foxStepDist * 3.6;
+    }
+    const bounce = Math.abs(Math.sin(this.foxGaitPhase)) * 0.06 * foxAmp;
     this.foxGroup.position.set(fp.x, fy + bounce, fp.z);
     this.foxGroup.rotation.y = Math.atan2(ft.x, ft.z);
-    // 2-beat diagonal trot: FL+BR in phase, FR+BL out of phase
+    // 2-beat diagonal trot: FL+BR in phase, FR+BL out of phase (smoothly blends to rest on pause)
     const foxPhases = [0, Math.PI, Math.PI, 0];
+    const foxLegBlend = 1 - Math.exp(-delta * 10);
     for (let li = 0; li < this.foxLegs.length; li++) {
-      const swing = this.foxPaused ? 0 : Math.sin(trotPhase + foxPhases[li]);
-      const bend = this.foxPaused
-        ? 0
-        : Math.max(0, Math.cos(trotPhase + foxPhases[li])) * 0.55;
-      this.foxLegs[li].upperPivot.rotation.x = swing * 0.52;
-      this.foxLegs[li].lowerPivot.rotation.x = -bend;
+      const targetSwing =
+        foxAmp > 0.04
+          ? Math.sin(this.foxGaitPhase + foxPhases[li]) * 0.5 * foxAmp
+          : 0;
+      const targetBend =
+        foxAmp > 0.04
+          ? Math.max(0, Math.cos(this.foxGaitPhase + foxPhases[li])) *
+            0.52 *
+            foxAmp
+          : 0;
+      this.foxLegs[li].upperPivot.rotation.x = THREE.MathUtils.lerp(
+        this.foxLegs[li].upperPivot.rotation.x,
+        targetSwing,
+        foxLegBlend,
+      );
+      this.foxLegs[li].lowerPivot.rotation.x = THREE.MathUtils.lerp(
+        this.foxLegs[li].lowerPivot.rotation.x,
+        -targetBend,
+        foxLegBlend,
+      );
     }
     this.foxHeadPivot.rotation.z = this.foxPaused
       ? Math.sin(elapsed * 2.4) * 0.22
       : 0;
     this.foxTailPivot.rotation.y = this.foxPaused
       ? Math.sin(elapsed * 1.6) * 0.14
-      : Math.sin(trotPhase - 0.8) * 0.24;
+      : Math.sin(this.foxGaitPhase - 0.8) * 0.24;
 
     // === 14. SCULPTED 4-WING HOVER-DART DRAGONFLIES (Saccadic Flight + Counter-Phase Wings) ===
     for (const df of this.dragonflies) {

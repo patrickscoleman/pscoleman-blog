@@ -943,12 +943,13 @@ export class EcologicalInteractionsSystem {
         }
       }
       df.pos.lerp(df.target, 1 - Math.exp(-delta * 10.0));
-      const bob =
-        df.state === 'perched'
-          ? Math.sin(elapsed * 2.2 + df.phase) * 0.015
-          : Math.sin(elapsed * 6.5 + df.phase) * 0.04;
+      const landed =
+        df.state === 'perched' && df.pos.distanceToSquared(df.perchPos) < 0.04;
+      const bob = landed
+        ? Math.sin(elapsed * 2.2 + df.phase) * 0.015
+        : Math.sin(elapsed * 6.5 + df.phase) * 0.04;
       df.group.position.set(df.pos.x, df.pos.y + bob, df.pos.z);
-      if (df.state === 'perched') {
+      if (landed) {
         df.foreWings.rotation.z = 0.14;
         df.hindWings.rotation.z = 0.08;
       } else {
