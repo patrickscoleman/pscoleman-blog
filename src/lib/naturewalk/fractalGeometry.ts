@@ -2393,15 +2393,16 @@ export function createRuinsArchGeometry(seed = 661): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const cMoss = new THREE.Color(0x3a644a);
   const cStone = new THREE.Color(0x98a8a2);
+  const cCarved = new THREE.Color(0xb2c0b8);
   const tmp = new THREE.Color();
 
-  const paintMoss = (geo: THREE.BufferGeometry) => {
+  const paintMoss = (geo: THREE.BufferGeometry, topTint = cStone) => {
     const p = geo.attributes.position as THREE.BufferAttribute;
     const cols = new Float32Array(p.count * 3);
     for (let i = 0; i < p.count; i++) {
       const y = p.getY(i);
       const t = Math.max(0, Math.min(1, y / 5.4));
-      tmp.copy(cMoss).lerp(cStone, t * 0.78 + 0.12);
+      tmp.copy(cMoss).lerp(topTint, t * 0.76 + 0.14);
       cols[i * 3] = tmp.r;
       cols[i * 3 + 1] = tmp.g;
       cols[i * 3 + 2] = tmp.b;
@@ -2411,9 +2412,30 @@ export function createRuinsArchGeometry(seed = 661): THREE.BufferGeometry {
   };
 
   for (const side of [-1, 1]) {
-    const col = new THREE.CylinderGeometry(0.34, 0.44, 3.6, 10, 6);
-    col.translate(side * 2.0, 1.8, 0);
+    // Stepped stone plinth
+    const plinth = new THREE.BoxGeometry(1.18, 0.45, 1.18);
+    plinth.translate(side * 2.0, 0.22, 0);
+    parts.push(paintMoss(plinth));
+
+    // Fluted Doric shaft
+    const col = new THREE.CylinderGeometry(0.35, 0.44, 3.35, 12, 6);
+    col.translate(0, 2.05, 0);
+    const cp = col.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < cp.count; i++) {
+      const vx = cp.getX(i);
+      const vz = cp.getZ(i);
+      const a = Math.atan2(vz, vx);
+      const flute = 1.0 - 0.09 * Math.abs(Math.cos(6 * a));
+      cp.setX(i, side * 2.0 + vx * flute);
+      cp.setZ(i, vz * flute);
+    }
+    col.computeVertexNormals();
     parts.push(paintMoss(col));
+
+    // Beveled capital
+    const cap = new THREE.CylinderGeometry(0.54, 0.36, 0.36, 8, 1);
+    cap.translate(side * 2.0, 3.78, 0);
+    parts.push(paintMoss(cap, cCarved));
   }
 
   // Semicircular arch of eroded stone voussoir blocks (occasionally missing 1 keystone for ancient ruin feel!)
@@ -2423,7 +2445,7 @@ export function createRuinsArchGeometry(seed = 661): THREE.BufferGeometry {
   for (let k = 0; k < numBlocks; k++) {
     if (k === skipIdx) continue;
     const ang = (k / (numBlocks - 1)) * Math.PI;
-    const blk = new THREE.BoxGeometry(0.68, 0.54, 0.82, 3, 2, 2);
+    const blk = new THREE.BoxGeometry(0.68, 0.56, 0.84, 3, 2, 2);
     const bp = blk.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < bp.count; i++) {
       const n = fbm2D(bp.getX(i) * 2.2 + k + seed, bp.getY(i) * 2.2, 2) * 0.08;
@@ -2432,12 +2454,163 @@ export function createRuinsArchGeometry(seed = 661): THREE.BufferGeometry {
     blk.rotateZ(ang - Math.PI * 0.5);
     blk.translate(
       Math.cos(ang) * archR,
-      3.6 + Math.sin(ang) * archR,
+      3.9 + Math.sin(ang) * archR,
       (rng() - 0.5) * 0.08,
     );
     blk.computeVertexNormals();
-    parts.push(paintMoss(blk));
+    parts.push(paintMoss(blk, cCarved));
   }
+  return mergeBufferGeometries(parts);
+}
+
+/** Snapped Fluted Column & Fallen Stone Drums (Sunken Ruins) */
+export function createBrokenColumnGeometry(seed = 667): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const cMoss = new THREE.Color(0x366044);
+  const cStone = new THREE.Color(0x9caaa4);
+
+  const plinth = new THREE.BoxGeometry(1.26, 0.48, 1.26);
+  plinth.translate(0, 0.24, 0);
+  parts.push(fillVertexColor(plinth, cMoss, cStone, 0, 1.2));
+
+  const shaftH = 2.6 + rng() * 1.6;
+  const shaft = new THREE.CylinderGeometry(0.38, 0.46, shaftH, 12, 6);
+  shaft.translate(0, 0.48 + shaftH * 0.5, 0);
+  const sp = shaft.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < sp.count; i++) {
+    const x = sp.getX(i);
+    const y = sp.getY(i);
+    const z = sp.getZ(i);
+    const a = Math.atan2(z, x);
+    const flute = 1.0 - 0.1 * Math.abs(Math.cos(6 * a));
+    // Diagonal shear fracture at top of broken shaft
+    const shear = y > shaftH + 0.15 ? x * 0.65 + z * 0.35 : 0;
+    sp.setXYZ(i, x * flute, y + shear, z * flute);
+  }
+  shaft.computeVertexNormals();
+  parts.push(fillVertexColor(shaft, cMoss, cStone, 0.3, shaftH + 0.5));
+
+  // 2 fallen cylindrical column drums resting half-buried in moss beside the plinth
+  for (let d = 0; d < 2; d++) {
+    const da = rng() * Math.PI * 2;
+    const dist = 1.45 + d * 0.95 + rng() * 0.45;
+    const drum = new THREE.CylinderGeometry(0.36, 0.38, 0.92, 10, 2);
+    drum.rotateZ(Math.PI * 0.5 + (rng() - 0.5) * 0.25);
+    drum.rotateY(rng() * Math.PI);
+    drum.translate(Math.cos(da) * dist, 0.22, Math.sin(da) * dist);
+    parts.push(fillVertexColor(drum, cMoss, cStone, 0, 0.7));
+  }
+
+  return mergeBufferGeometries(parts);
+}
+
+/** Carved Monolithic Stone Obelisk / Stele (Sunken Ruins) */
+export function createRuinsObeliskGeometry(seed = 673): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const cMoss = new THREE.Color(0x385e46);
+  const cStone = new THREE.Color(0x96a6a2);
+  const cCarving = new THREE.Color(0xb8cbc4);
+
+  const base = new THREE.BoxGeometry(1.42, 0.55, 1.42);
+  base.translate(0, 0.27, 0);
+  parts.push(fillVertexColor(base, cMoss, cStone, 0, 1.0));
+
+  const h = 5.4 + rng() * 1.4;
+  const shaft = new THREE.CylinderGeometry(0.32, 0.58, h, 4, 8);
+  shaft.rotateY(Math.PI * 0.25);
+  shaft.translate(0, 0.55 + h * 0.5, 0);
+  const sp = shaft.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < sp.count; i++) {
+    const x = sp.getX(i);
+    const y = sp.getY(i);
+    const z = sp.getZ(i);
+    // Subtle recessed horizontal frieze bands
+    const frieze = Math.abs((y % 1.35) - 0.675) < 0.08 ? 0.92 : 1.0;
+    const n = fbm2D(x * 1.8 + seed, y * 1.4, 2) * 0.04;
+    sp.setXYZ(i, x * frieze + n, y, z * frieze + n);
+  }
+  shaft.computeVertexNormals();
+  parts.push(fillVertexColor(shaft, cMoss, cStone, 0.4, h));
+
+  const tip = new THREE.ConeGeometry(0.45, 0.92, 4);
+  tip.rotateY(Math.PI * 0.25);
+  tip.translate(0, 0.55 + h + 0.44, 0);
+  parts.push(fillVertexColor(tip, cStone, cCarving, h, h + 1.4));
+
+  return mergeBufferGeometries(parts);
+}
+
+/** Crumbling Ashlar Sanctuary Wall & Arched Window Embrasure (Sunken Ruins) */
+export function createRuinsWallGeometry(seed = 683): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const cMoss = new THREE.Color(0x3a6248);
+  const cStone = new THREE.Color(0x90a09a);
+
+  // Left and right coursed ashlar wall piers flanking an open arched window
+  const pierCols = [-2.0, -1.15, 1.15, 2.0];
+  for (const px of pierCols) {
+    const maxCourses = Math.abs(px) > 1.5 ? 4 + Math.floor(rng() * 3) : 6;
+    for (let cy = 0; cy < maxCourses; cy++) {
+      const bw = 0.84 + (rng() - 0.5) * 0.08;
+      const bh = 0.56;
+      const blk = new THREE.BoxGeometry(bw, bh, 0.68);
+      blk.translate(
+        px + (cy % 2 === 0 ? 0.06 : -0.06),
+        0.28 + cy * 0.57,
+        (rng() - 0.5) * 0.05,
+      );
+      parts.push(fillVertexColor(blk, cMoss, cStone, 0, 3.8));
+    }
+  }
+  // Low window sill course & top lintel arch blocks
+  const sill = new THREE.BoxGeometry(1.55, 0.95, 0.68);
+  sill.translate(0, 0.48, 0);
+  parts.push(fillVertexColor(sill, cMoss, cStone, 0, 2.5));
+
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 4) * Math.PI;
+    const v = new THREE.BoxGeometry(0.46, 0.36, 0.72);
+    v.rotateZ(a - Math.PI * 0.5);
+    v.translate(Math.cos(a) * 0.82, 3.25 + Math.sin(a) * 0.82, 0);
+    parts.push(fillVertexColor(v, cMoss, cStone, 0, 4.2));
+  }
+
+  return mergeBufferGeometries(parts);
+}
+
+/** 3-Tier Circular Stepped Sanctuary Dais & Fractured Central Altar (Sunken Ruins) */
+export function createRuinsAltarGeometry(seed = 691): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const cMoss = new THREE.Color(0x366246);
+  const cStone = new THREE.Color(0x9cb0a8);
+  const cTop = new THREE.Color(0xc2d6ce);
+
+  const radii = [3.6, 2.75, 1.95];
+  for (let i = 0; i < radii.length; i++) {
+    const step = new THREE.CylinderGeometry(
+      radii[i],
+      radii[i] + 0.14,
+      0.36,
+      14,
+      1,
+    );
+    step.translate(0, 0.18 + i * 0.36, 0);
+    parts.push(fillVertexColor(step, cMoss, cStone, 0, 1.6));
+  }
+
+  const altar = new THREE.BoxGeometry(1.35, 1.25, 1.35, 3, 3, 3);
+  const ap = altar.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < ap.count; i++) {
+    const n = fbm2D(ap.getX(i) * 2.5 + seed, ap.getZ(i) * 2.5, 2) * 0.05;
+    ap.setXYZ(i, ap.getX(i) + n, ap.getY(i) + n * 0.5, ap.getZ(i) + n);
+  }
+  altar.translate(0, 1.08 + 0.62, 0);
+  altar.computeVertexNormals();
+  parts.push(fillVertexColor(altar, cStone, cTop, 1.0, 2.4));
+
   return mergeBufferGeometries(parts);
 }
 
@@ -3134,6 +3307,8 @@ export function createDesertAgaveGeometry(seed = 727): THREE.BufferGeometry {
 export function createStaghornCoralGeometry(seed = 743): THREE.BufferGeometry {
   const rng = createRng(seed);
   const parts: THREE.BufferGeometry[] = [];
+  const cBase = new THREE.Color(0xc84870);
+  const cTip = new THREE.Color(0xffd2e4);
   const grow = (
     base: THREE.Vector3,
     dir: THREE.Vector3,
@@ -3141,29 +3316,193 @@ export function createStaghornCoralGeometry(seed = 743): THREE.BufferGeometry {
     rad: number,
     depth: number,
   ) => {
+    const mid = base
+      .clone()
+      .addScaledVector(dir, len * 0.52)
+      .add(new THREE.Vector3((rng() - 0.5) * 0.14, 0.06, (rng() - 0.5) * 0.14));
     const tip = base.clone().addScaledVector(dir, len);
-    const curve = new THREE.CatmullRomCurve3([
-      base,
-      base.clone().lerp(tip, 0.5),
-      tip,
-    ]);
-    parts.push(new THREE.TubeGeometry(curve, 4, rad, 5, false));
+    const seg1 = createLimbSegment(base, mid, rad, rad * 0.82, 5);
+    const seg2 = createLimbSegment(mid, tip, rad * 0.82, rad * 0.62, 5);
+    parts.push(fillVertexColor(seg1, cBase, cTip, 0, 2.3));
+    parts.push(fillVertexColor(seg2, cBase, cTip, 0, 2.3));
     if (depth <= 0) return;
-    for (let k = 0; k < 2; k++) {
+    const kids = depth >= 2 ? 3 : 2;
+    for (let k = 0; k < kids; k++) {
+      const a = (k / kids) * Math.PI * 2 + rng() * 0.9;
       const nd = dir
         .clone()
         .add(
           new THREE.Vector3(
-            (rng() - 0.5) * 0.85,
-            0.35 + rng() * 0.3,
-            (rng() - 0.5) * 0.85,
+            Math.cos(a) * 0.68,
+            0.42 + rng() * 0.25,
+            Math.sin(a) * 0.68,
           ),
         )
         .normalize();
-      grow(tip, nd, len * 0.72, rad * 0.74, depth - 1);
+      grow(tip, nd, len * 0.72, rad * 0.7, depth - 1);
     }
   };
-  grow(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0), 0.78, 0.095, 2);
+  grow(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0), 0.78, 0.11, 2);
+  return mergeBufferGeometries(parts);
+}
+
+/** Turing-Grooved Brain Coral Dome: r(theta, phi) = r0 + A*sin(k*fbm(p)) */
+export function createBrainCoralGeometry(seed = 751): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(
+    0.95,
+    16,
+    12,
+    0,
+    Math.PI * 2,
+    0,
+    Math.PI * 0.58,
+  );
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const cols = new Float32Array(pos.count * 3);
+  const cValley = new THREE.Color(0x16444e);
+  const cCrest = new THREE.Color(0x5ef0d8);
+  const tmp = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const warp = fbm3D(x * 2.2 + seed, y * 2.2, z * 2.2, 3);
+    const groove = Math.sin(x * 5.5 + z * 5.5 + warp * 7.2);
+    const disp = 1.0 + groove * 0.11;
+    pos.setXYZ(i, x * disp * 1.12, y * disp * 0.86, z * disp * 1.12);
+    tmp.copy(cValley).lerp(cCrest, 0.5 + 0.5 * groove);
+    cols[i * 3] = tmp.r;
+    cols[i * 3 + 1] = tmp.g;
+    cols[i * 3 + 2] = tmp.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Tiered Table / Plate Acropora Coral (3 overlapping scalloped horizontal shelves) */
+export function createTableCoralGeometry(seed = 757): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const cUnder = new THREE.Color(0x7c3e66);
+  const cRim = new THREE.Color(0xffb480);
+
+  const ped = new THREE.CylinderGeometry(0.22, 0.34, 0.95, 7, 2);
+  ped.translate(0, 0.45, 0);
+  parts.push(fillVertexColor(ped, cUnder, cRim, 0, 1.4));
+
+  const tiers = [
+    { y: 0.52, r: 0.95, ox: -0.25, oz: 0.18 },
+    { y: 0.88, r: 1.32, ox: 0.12, oz: -0.1 },
+    { y: 1.18, r: 0.78, ox: 0.28, oz: 0.22 },
+  ];
+  for (let t = 0; t < tiers.length; t++) {
+    const tr = tiers[t];
+    const plate = new THREE.CylinderGeometry(tr.r, tr.r * 0.42, 0.14, 14, 2);
+    const pp = plate.attributes.position as THREE.BufferAttribute;
+    const cols = new Float32Array(pp.count * 3);
+    const tmp = new THREE.Color();
+    for (let i = 0; i < pp.count; i++) {
+      const vx = pp.getX(i);
+      const vy = pp.getY(i);
+      const vz = pp.getZ(i);
+      const ang = Math.atan2(vz, vx);
+      const rad = Math.hypot(vx, vz);
+      const scallop = 1.0 + 0.12 * Math.sin(ang * 7 + t * 2.1 + seed);
+      const rippleY = Math.sin(ang * 5 + t) * 0.05 * (rad / tr.r);
+      pp.setXYZ(
+        i,
+        tr.ox + vx * scallop,
+        tr.y + vy + rippleY,
+        tr.oz + vz * scallop,
+      );
+      tmp.copy(cUnder).lerp(cRim, Math.min(1, rad / tr.r));
+      cols[i * 3] = tmp.r;
+      cols[i * 3 + 1] = tmp.g;
+      cols[i * 3 + 2] = tmp.b;
+    }
+    plate.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    plate.computeVertexNormals();
+    parts.push(plate);
+  }
+  if (rng() < 0) parts.length = 0;
+  return mergeBufferGeometries(parts);
+}
+
+/** Organ-Pipe / Tube Sponge Coral Cluster (6 curved fluted vertical chimney tubes) */
+export function createTubeCoralGeometry(seed = 769): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const cBase = new THREE.Color(0x5a2878);
+  const cRim = new THREE.Color(0xe688ff);
+
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + rng() * 0.4;
+    const dist = i === 0 ? 0 : 0.28 + rng() * 0.28;
+    const h = 0.85 + rng() * 1.15;
+    const rad = 0.12 + rng() * 0.07;
+    const tube = new THREE.CylinderGeometry(
+      rad * 1.18,
+      rad * 0.85,
+      h,
+      8,
+      5,
+      true,
+    );
+    tube.translate(0, h * 0.5, 0);
+    const tp = tube.attributes.position as THREE.BufferAttribute;
+    const leanX = Math.cos(a) * (0.14 + rng() * 0.18);
+    const leanZ = Math.sin(a) * (0.14 + rng() * 0.18);
+    for (let v = 0; v < tp.count; v++) {
+      const vx = tp.getX(v);
+      const vy = tp.getY(v);
+      const vz = tp.getZ(v);
+      const frac = Math.max(0, vy / h);
+      const rib = 1.0 + 0.12 * Math.sin(vy * 12 + i);
+      tp.setXYZ(
+        v,
+        Math.cos(a) * dist + vx * rib + leanX * frac * frac,
+        vy,
+        Math.sin(a) * dist + vz * rib + leanZ * frac * frac,
+      );
+    }
+    tube.computeVertexNormals();
+    parts.push(fillVertexColor(tube, cBase, cRim, 0, h));
+  }
+  return mergeBufferGeometries(parts);
+}
+
+/** Current-Swaying Gorgonian Sea Fan (delicate planar dendritic lattice) */
+export function createSeaFanCoralGeometry(seed = 773): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const cStem = new THREE.Color(0x9a2e64);
+  const cEdge = new THREE.Color(0xff92c8);
+
+  const grow = (
+    x: number,
+    y: number,
+    angle: number,
+    len: number,
+    rad: number,
+    depth: number,
+  ) => {
+    const nx = x + Math.sin(angle) * len;
+    const ny = y + Math.cos(angle) * len;
+    const seg = createLimbSegment(
+      new THREE.Vector3(x, y, 0),
+      new THREE.Vector3(nx, ny, (rng() - 0.5) * 0.06),
+      rad,
+      rad * 0.72,
+      3,
+    );
+    parts.push(fillVertexColor(seg, cStem, cEdge, 0, 2.2));
+    if (depth <= 0) return;
+    const spread = 0.42 + rng() * 0.22;
+    grow(nx, ny, angle - spread, len * 0.74, rad * 0.72, depth - 1);
+    grow(nx, ny, angle + spread, len * 0.74, rad * 0.72, depth - 1);
+  };
+  grow(0, 0, 0, 0.65, 0.055, 3);
   return mergeBufferGeometries(parts);
 }
 

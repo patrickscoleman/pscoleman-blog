@@ -14,7 +14,9 @@ import {
   createAutumnMapleTree,
   createBambooClusterGeometry,
   createBasaltColumnClusterGeometry,
+  createBrainCoralGeometry,
   createBroadleafClumpGeometry,
+  createBrokenColumnGeometry,
   createCatenaryVineGeometry,
   createCattailReedGeometry,
   createCoastalPalmTree,
@@ -45,9 +47,13 @@ import {
   createQuarryBlockClusterGeometry,
   createQuarryDerrickGeometry,
   createRootKneeGeometry,
+  createRuinsAltarGeometry,
   createRuinsArchGeometry,
+  createRuinsObeliskGeometry,
+  createRuinsWallGeometry,
   createSaguaroGeometry,
   createSakuraTree,
+  createSeaFanCoralGeometry,
   createSeaStackGeometry,
   createSilverBirchTree,
   createSpiderWebGeometry,
@@ -58,6 +64,8 @@ import {
   createStratifiedCanyonWallGeometry,
   createSuperformulaLilyGeometry,
   createSweepingSedgeGeometry,
+  createTableCoralGeometry,
+  createTubeCoralGeometry,
   createUmbrellaAcaciaTree,
   createVaultedCaveArchGeometry,
   createWatcherCloakGeometry,
@@ -1638,36 +1646,107 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   agaveMesh.instanceMatrix.needsUpdate = true;
   scene.add(agaveMesh);
 
-  // L-System Staghorn Coral Reefs (Bioluminescent Coral Lagoon)
-  const coralGeo = track(createStaghornCoralGeometry(743));
+  // 5 Diverse Bioluminescent Coral Reef Morphologies (Coral Lagoon)
   const coralMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0xff88a8,
-      emissive: 0x381428,
-      emissiveIntensity: 0.5,
-      roughness: 0.72,
+      vertexColors: true,
+      emissive: 0x16242a,
+      emissiveIntensity: 0.42,
+      roughness: 0.68,
+      side: THREE.DoubleSide,
     }),
   );
-  const coralMesh = new THREE.InstancedMesh(coralGeo, coralMat, 48);
-  const coralTint = new THREE.Color();
-  for (let i = 0; i < 48; i++) {
-    const a = rng() * Math.PI * 2;
-    const r = 4.5 + rng() * 18;
-    const cx = pathData.lagoonCenter.x + Math.cos(a) * r;
-    const cz = pathData.lagoonCenter.z + Math.sin(a) * r;
-    dummy.position.set(cx, pathData.lagoonCenter.y - 0.8, cz);
-    dummy.scale.setScalar(0.85 + rng() * 1.15);
-    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
-    dummy.updateMatrix();
-    coralMesh.setMatrixAt(i, dummy.matrix);
-    coralTint.setHex(
-      i % 3 === 0 ? 0xff7aa8 : i % 3 === 1 ? 0x52f2e0 : 0xffb478,
-    );
-    coralMesh.setColorAt(i, coralTint);
-  }
-  coralMesh.instanceMatrix.needsUpdate = true;
-  if (coralMesh.instanceColor) coralMesh.instanceColor.needsUpdate = true;
-  scene.add(coralMesh);
+  const seaFanMat = track(
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      emissive: 0x241428,
+      emissiveIntensity: 0.46,
+      roughness: 0.7,
+      side: THREE.DoubleSide,
+    }),
+  );
+  applyGpuWind(seaFanMat, 0.032, false);
+
+  const spawnCoralSpecies = (
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    count: number,
+    minR: number,
+    maxR: number,
+    scaleMin: number,
+    scaleMax: number,
+    yOff = -0.82,
+  ) => {
+    track(geo);
+    const mesh = new THREE.InstancedMesh(geo, mat, count);
+    for (let i = 0; i < count; i++) {
+      const a = rng() * Math.PI * 2;
+      const r = minR + rng() * (maxR - minR);
+      const cx = pathData.lagoonCenter.x + Math.cos(a) * r;
+      const cz = pathData.lagoonCenter.z + Math.sin(a) * r;
+      dummy.position.set(cx, pathData.lagoonCenter.y + yOff, cz);
+      dummy.scale.setScalar(scaleMin + rng() * (scaleMax - scaleMin));
+      dummy.rotation.set(
+        (rng() - 0.5) * 0.14,
+        rng() * Math.PI * 2,
+        (rng() - 0.5) * 0.14,
+      );
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    scene.add(mesh);
+  };
+
+  spawnCoralSpecies(
+    createStaghornCoralGeometry(743),
+    coralMat,
+    26,
+    4.5,
+    22,
+    0.85,
+    1.75,
+  );
+  spawnCoralSpecies(
+    createBrainCoralGeometry(751),
+    coralMat,
+    18,
+    4.2,
+    20,
+    0.75,
+    1.55,
+    -0.75,
+  );
+  spawnCoralSpecies(
+    createTableCoralGeometry(757),
+    coralMat,
+    16,
+    5.2,
+    22,
+    0.85,
+    1.65,
+    -0.8,
+  );
+  spawnCoralSpecies(
+    createTubeCoralGeometry(769),
+    coralMat,
+    18,
+    4.8,
+    21,
+    0.8,
+    1.55,
+    -0.85,
+  );
+  spawnCoralSpecies(
+    createSeaFanCoralGeometry(773),
+    seaFanMat,
+    22,
+    4.5,
+    21,
+    0.85,
+    1.65,
+    -0.78,
+  );
 
   // Cloud-Sea Overlook ridged-multifractal snow-capped alpine spire islands!
   const peakIslandGeoA = track(createAlpineSpireIslandGeometry(761));
@@ -1838,34 +1917,94 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   fungiLight.position.set(fungiMid.x, fungiMid.y + 3.5, fungiMid.z);
   scene.add(fungiLight);
 
-  // Sunken Ruins mossy semicircular voussoir stone colonnade arches
-  const ruinsGeo = track(createRuinsArchGeometry(661));
+  // Sunken Ruins: 5 Varied Mossy Archaeological Structures (Arches, Broken Columns, Obelisks, Walls, Altar)
   const ruinsMat = track(
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
   );
-  const ruinsMesh = new THREE.InstancedMesh(ruinsGeo, ruinsMat, 14);
-  let rnIdx = 0;
-  for (let i = 0; i < 14; i++) {
-    const t = zoneT('ruins', 0.08 + i * 0.062);
+  const ruinsArchGeoA = track(createRuinsArchGeometry(661));
+  const ruinsArchGeoB = track(createRuinsArchGeometry(663));
+  const ruinsArchMeshA = new THREE.InstancedMesh(ruinsArchGeoA, ruinsMat, 6);
+  const ruinsArchMeshB = new THREE.InstancedMesh(ruinsArchGeoB, ruinsMat, 5);
+  let rnA = 0;
+  let rnB = 0;
+  for (let i = 0; i < 11; i++) {
+    const t = zoneT('ruins', 0.08 + i * 0.078);
     const pt = pathData.curve.getPointAt(t);
     const tang = pathData.curve.getTangentAt(t).normalize();
     const rt = new THREE.Vector3(-tang.z, 0, tang.x).normalize();
     const side = i % 3 === 0 ? 0 : i % 2 === 0 ? -1 : 1;
-    const rx = pt.x + rt.x * side * 5.2;
-    const rz = pt.z + rt.z * side * 5.2;
+    const rx = pt.x + rt.x * side * 5.4;
+    const rz = pt.z + rt.z * side * 5.4;
     dummy.position.set(rx, pathData.getTerrainHeight(rx, rz) - 0.3, rz);
-    dummy.scale.setScalar(0.85 + rng() * 0.45);
+    dummy.scale.setScalar(0.85 + rng() * 0.42);
     dummy.rotation.set(
       0,
       Math.atan2(tang.x, tang.z) + (side === 0 ? 0 : Math.PI * 0.5),
       0,
     );
     dummy.updateMatrix();
-    ruinsMesh.setMatrixAt(rnIdx++, dummy.matrix);
+    if (i % 2 === 0 && rnA < 6) {
+      ruinsArchMeshA.setMatrixAt(rnA++, dummy.matrix);
+    } else if (rnB < 5) {
+      ruinsArchMeshB.setMatrixAt(rnB++, dummy.matrix);
+    }
   }
-  ruinsMesh.count = rnIdx;
-  ruinsMesh.instanceMatrix.needsUpdate = true;
-  scene.add(ruinsMesh);
+  ruinsArchMeshA.count = rnA;
+  ruinsArchMeshB.count = rnB;
+  ruinsArchMeshA.instanceMatrix.needsUpdate = true;
+  ruinsArchMeshB.instanceMatrix.needsUpdate = true;
+  scene.add(ruinsArchMeshA, ruinsArchMeshB);
+
+  const spawnRuinsSet = (
+    geo: THREE.BufferGeometry,
+    count: number,
+    minR: number,
+    maxR: number,
+    scaleMin: number,
+    scaleMax: number,
+  ) => {
+    track(geo);
+    const mesh = new THREE.InstancedMesh(geo, ruinsMat, count);
+    let idx = 0;
+    for (let tries = 0; tries < count * 12 && idx < count; tries++) {
+      const pt = pathData.curve.getPointAt(zoneT('ruins', 0.05 + rng() * 0.9));
+      const a = rng() * Math.PI * 2;
+      const r = minR + rng() * (maxR - minR);
+      const rx = pt.x + Math.cos(a) * r;
+      const rz = pt.z + Math.sin(a) * r;
+      if (pathData.getDistanceToPath(rx, rz) < minR - 0.4) continue;
+      dummy.position.set(rx, pathData.getTerrainHeight(rx, rz) - 0.25, rz);
+      dummy.scale.setScalar(scaleMin + rng() * (scaleMax - scaleMin));
+      dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(idx++, dummy.matrix);
+    }
+    mesh.count = idx;
+    mesh.instanceMatrix.needsUpdate = true;
+    scene.add(mesh);
+  };
+
+  spawnRuinsSet(createBrokenColumnGeometry(667), 14, 4.5, 18, 0.85, 1.3);
+  spawnRuinsSet(createRuinsObeliskGeometry(673), 8, 5.5, 19, 0.85, 1.25);
+  spawnRuinsSet(createRuinsWallGeometry(683), 10, 5.8, 19, 0.85, 1.25);
+
+  // Focal Stepped Circular Sanctuary Altar in the heart of Sunken Ruins
+  const ruinsAltarPt = pathData.curve.getPointAt(zoneT('ruins', 0.5));
+  const ruinsAltarTang = pathData.curve
+    .getTangentAt(zoneT('ruins', 0.5))
+    .normalize();
+  const altarX = ruinsAltarPt.x - ruinsAltarTang.z * 7.8;
+  const altarZ = ruinsAltarPt.z + ruinsAltarTang.x * 7.8;
+  const ruinsAltarMesh = new THREE.Mesh(
+    track(createRuinsAltarGeometry(691)),
+    ruinsMat,
+  );
+  ruinsAltarMesh.position.set(
+    altarX,
+    pathData.getTerrainHeight(altarX, altarZ) - 0.2,
+    altarZ,
+  );
+  scene.add(ruinsAltarMesh);
 
   // Tidal Sea Stacks wave-cut coastal notch basalt pillars
   const seaStackGeo = track(createSeaStackGeometry(677));

@@ -371,25 +371,27 @@ export function NatureWalkCanvas() {
   const soundWidth = Math.max(compact ? 34 : 0, (soundLabel.length + 1) * cell);
   const mapWidth = Math.max(compact ? 42 : 0, (mapLabel.length + 1) * cell);
 
+  // Clean functional order: [ MAP ] [ SOUND ] [ INFO ] [ FULL ] [ ART ]
   const exitCenterFromRight = (marginCells + exitLabel.length * 0.5) * cell;
-  const infoCenterFromRight =
-    (marginCells + exitLabel.length + gapCells + infoLabel.length * 0.5) * cell;
   const fullCenterFromRight = zenFullscreen
     ? (marginCells + fullLabel.length * 0.5) * cell
-    : (marginCells +
-        exitLabel.length +
-        gapCells +
-        infoLabel.length +
-        gapCells +
-        fullLabel.length * 0.5) *
+    : (marginCells + exitLabel.length + gapCells + fullLabel.length * 0.5) *
       cell;
+  const infoCenterFromRight =
+    (marginCells +
+      exitLabel.length +
+      gapCells +
+      fullLabel.length +
+      gapCells +
+      infoLabel.length * 0.5) *
+    cell;
   const soundCenterFromRight =
     (marginCells +
       exitLabel.length +
       gapCells +
-      infoLabel.length +
-      gapCells +
       fullLabel.length +
+      gapCells +
+      infoLabel.length +
       gapCells +
       soundLabel.length * 0.5) *
     cell;
@@ -397,9 +399,9 @@ export function NatureWalkCanvas() {
     (marginCells +
       exitLabel.length +
       gapCells +
-      infoLabel.length +
-      gapCells +
       fullLabel.length +
+      gapCells +
+      infoLabel.length +
       gapCells +
       soundLabel.length +
       gapCells +
@@ -407,18 +409,18 @@ export function NatureWalkCanvas() {
     cell;
 
   const exitRight = Math.max(2, exitCenterFromRight - exitWidth * 0.5);
-  const infoRight = Math.max(
-    exitRight + exitWidth + 1,
-    infoCenterFromRight - infoWidth * 0.5,
-  );
   const fullRight = zenFullscreen
     ? Math.max(2, fullCenterFromRight - fullWidth * 0.5)
     : Math.max(
-        infoRight + infoWidth + 1,
+        exitRight + exitWidth + 1,
         fullCenterFromRight - fullWidth * 0.5,
       );
-  const soundRight = Math.max(
+  const infoRight = Math.max(
     fullRight + fullWidth + 1,
+    infoCenterFromRight - infoWidth * 0.5,
+  );
+  const soundRight = Math.max(
+    infoRight + infoWidth + 1,
     soundCenterFromRight - soundWidth * 0.5,
   );
   const mapRight = Math.max(

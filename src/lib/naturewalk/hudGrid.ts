@@ -351,10 +351,11 @@ export class HudGrid {
       return;
     }
 
+    // Clean functional order: [ MAP ] [ SOUND ] [ INFO ] [ FULL ] [ ART ]
     const exitCol = Math.max(2, this.width - marginX - exitLabel.length);
-    const infoCol = Math.max(2, exitCol - gap - infoLabel.length);
-    const fullCol = Math.max(2, infoCol - gap - fullLabel.length);
-    const soundCol = Math.max(2, fullCol - gap - soundLabel.length);
+    const fullCol = Math.max(2, exitCol - gap - fullLabel.length);
+    const infoCol = Math.max(2, fullCol - gap - infoLabel.length);
+    const soundCol = Math.max(2, infoCol - gap - soundLabel.length);
     const mapCol = Math.max(2, soundCol - gap - mapLabel.length);
 
     this.writeText(
@@ -374,20 +375,20 @@ export class HudGrid {
       input.hoverTarget === 'sound' ? 255 : 235,
     );
     this.writeText(
-      fullCol,
-      topRow,
-      fullLabel,
-      input.hoverTarget === 'full' ? ROLE_HOVER : ROLE_BUTTON,
-      this.width - 1,
-      input.hoverTarget === 'full' ? 255 : 230,
-    );
-    this.writeText(
       infoCol,
       topRow,
       infoLabel,
       input.hoverTarget === 'info' ? ROLE_HOVER : ROLE_BUTTON,
       this.width - 1,
       input.hoverTarget === 'info' ? 255 : 230,
+    );
+    this.writeText(
+      fullCol,
+      topRow,
+      fullLabel,
+      input.hoverTarget === 'full' ? ROLE_HOVER : ROLE_BUTTON,
+      this.width - 1,
+      input.hoverTarget === 'full' ? 255 : 230,
     );
     this.writeText(
       exitCol,
