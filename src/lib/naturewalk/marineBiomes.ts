@@ -429,6 +429,7 @@ export function createMarineWildlifeSystem(
     delta: number,
     cameraPos: THREE.Vector3,
     onWhaleSong?: () => void,
+    onWhaleSplash?: (x: number, y: number, z: number, scale: number) => void,
   ) => void;
   dispose: () => void;
 } {
@@ -734,37 +735,207 @@ export function createMarineWildlifeSystem(
   const manta = new THREE.Mesh(mantaGeo, mantaMat);
   group.add(manta);
 
+  // Massive Humpback Whale Breach Splash Plume (48 ballistic sea-spray droplets) + Lingering GLSL Sea-Froth Boil!
+  const WHALE_SPRAY_COUNT = 48;
+  const sprayGeo = new THREE.IcosahedronGeometry(0.24, 0);
+  const sprayMat = new THREE.MeshBasicMaterial({
+    color: 0xeaf8ff,
+    transparent: true,
+    opacity: 0.92,
+  });
+  const whaleSprayMesh = new THREE.InstancedMesh(
+    sprayGeo,
+    sprayMat,
+    WHALE_SPRAY_COUNT,
+  );
+  whaleSprayMesh.visible = false;
+  whaleSprayMesh.frustumCulled = false;
+  group.add(whaleSprayMesh);
+  disposables.push(sprayGeo, sprayMat);
+
+  const spraySeeds: {
+    vx: number;
+    vy: number;
+    vz: number;
+    ox: number;
+    oz: number;
+    size: number;
+  }[] = [];
+  for (let i = 0; i < WHALE_SPRAY_COUNT; i++) {
+    const a = (i / WHALE_SPRAY_COUNT) * Math.PI * 2 + (i % 3) * 0.27;
+    const isCore = i % 3 === 0;
+    const spd = isCore ? 2.2 + (i % 5) * 0.55 : 4.2 + (i % 7) * 0.72;
+    spraySeeds.push({
+      vx: Math.cos(a) * spd,
+      vy: isCore ? 8.2 + (i % 4) * 1.15 : 5.4 + (i % 5) * 0.95,
+      vz: Math.sin(a) * spd,
+      ox: Math.cos(a) * (isCore ? 0.9 : 2.1),
+      oz: Math.sin(a) * (isCore ? 0.9 : 2.1),
+      size: isCore ? 1.35 : 0.75 + (i % 4) * 0.25,
+    });
+  }
+
+  // Lingering whitewater froth boil + twin expanding foam rings on ocean surface (r(t) = r0 + c*sqrt(t))
+  const frothGeo = new THREE.PlaneGeometry(24, 24, 1, 1);
+  frothGeo.rotateX(-Math.PI * 0.5);
+  const frothMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uAge: { value: 99 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uAge;
+      varying vec2 vUv;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+
+      void main() {
+        if (uAge > 7.2) discard;
+        vec2 p = (vUv - 0.5) * 2.0;
+        float r = length(p);
+        if (r > 1.0) discard;
+
+        // Expanding diffusive whitewater boil: r_boil(t) = 0.24 + 0.28 * sqrt(t)
+        float boilR = clamp(0.24 + 0.28 * sqrt(max(0.0, uAge)), 0.0, 0.96);
+        float n1 = vnoise(p * 7.5 + vec2(uTime * 0.45, -uTime * 0.32));
+        float n2 = vnoise(p * 16.0 - vec2(uTime * 0.7, uTime * 0.55));
+        float lace = n1 * 0.62 + n2 * 0.38;
+
+        // Inner churning froth boil + two crisp expanding foam rings
+        float boilMask = smoothstep(boilR, boilR * 0.28, r) * smoothstep(0.32, 0.74, lace);
+        float ring1R = clamp(0.18 + uAge * 0.14, 0.0, 0.96);
+        float ring2R = clamp(0.08 + uAge * 0.095, 0.0, 0.94);
+        float ring1 = exp(-pow((r - ring1R) / 0.055, 2.0)) * (0.55 + 0.45 * lace);
+        float ring2 = exp(-pow((r - ring2R) / 0.042, 2.0)) * (0.45 + 0.55 * n2);
+
+        float fade = smoothstep(0.0, 0.22, uAge) * (1.0 - smoothstep(3.2, 7.0, uAge));
+        float alpha = clamp((boilMask * 0.92 + ring1 * 0.85 + ring2 * 0.65) * fade, 0.0, 0.95);
+        if (alpha < 0.03) discard;
+
+        vec3 frothCol = mix(vec3(0.68, 0.90, 0.98), vec3(0.96, 0.99, 1.0), lace);
+        gl_FragColor = vec4(frothCol, alpha);
+      }
+    `,
+  });
+  const whaleFrothMesh = new THREE.Mesh(frothGeo, frothMat);
+  whaleFrothMesh.visible = false;
+  group.add(whaleFrothMesh);
+  disposables.push(frothGeo, frothMat);
+
   let whaleCycle = 3.0;
+  let whaleExitSplashed = false;
+  let whaleReentrySplashed = false;
+  let whaleSplashAge = 99;
+  const whaleSplashPos = new THREE.Vector3();
+  const sprayDummy = new THREE.Object3D();
+
+  const triggerWhalePlume = (x: number, y: number, z: number) => {
+    whaleSplashAge = 0;
+    whaleSplashPos.set(x, y, z);
+    whaleFrothMesh.position.set(x, y + 0.12, z);
+    whaleFrothMesh.visible = true;
+    whaleSprayMesh.visible = true;
+  };
 
   const update = (
     elapsed: number,
     delta: number,
     cameraPos: THREE.Vector3,
     onWhaleSong?: () => void,
+    onWhaleSplash?: (x: number, y: number, z: number, scale: number) => void,
   ) => {
     marineUniforms.uTime.value = elapsed;
 
     const nearOcean = cameraPos.distanceToSquared(oceanCenter) < 95 * 95;
     if (nearOcean) {
-      // Ballistic humpback whale breach arc with rolled splash-down re-entry
+      // Ballistic humpback whale breach arc with rolled splash-down re-entry & massive froth plume!
       whaleCycle -= delta;
       if (whaleCycle <= -4.5) {
         whaleCycle = 12 + Math.random() * 6;
+        whaleExitSplashed = false;
+        whaleReentrySplashed = false;
       }
       if (whaleCycle <= 0 && whaleCycle > -4.5) {
         const t = -whaleCycle / 4.5; // 0..1
         if (t < 0.04 && onWhaleSong && Math.random() < 0.25) onWhaleSong();
+        const wx = oceanCenter.x + 8 + Math.cos(elapsed * 0.1) * 5;
+        const wz = oceanCenter.z - 6 + t * 12;
         const yArc = Math.sin(t * Math.PI) * 9.5 - 2.6;
-        whale.position.set(
-          oceanCenter.x + 8 + Math.cos(elapsed * 0.1) * 5,
-          oceanCenter.y + yArc,
-          oceanCenter.z - 6 + t * 12,
-        );
+        whale.position.set(wx, oceanCenter.y + yArc, wz);
         whale.rotation.x = -(0.5 - t) * 1.48;
         whale.rotation.z = Math.sin(t * Math.PI) * 0.65;
         whale.visible = true;
+
+        // Stage 1: Breach exit spray collar as whale bursts through surface
+        if (!whaleExitSplashed && t >= 0.08) {
+          whaleExitSplashed = true;
+          if (onWhaleSplash) onWhaleSplash(wx, oceanCenter.y, wz, 1.85);
+        }
+        // Stage 2: Massive re-entry crash plume + towering ballistic spray + lingering sea froth!
+        if (!whaleReentrySplashed && t >= 0.84) {
+          whaleReentrySplashed = true;
+          triggerWhalePlume(wx, oceanCenter.y, wz);
+          if (onWhaleSplash) onWhaleSplash(wx, oceanCenter.y, wz, 3.2);
+        }
       } else {
         whale.visible = false;
+      }
+
+      // Update ballistic 48-droplet whale splash plume & lingering GLSL sea froth boil
+      if (whaleSplashAge < 7.2) {
+        whaleSplashAge += delta;
+        frothMat.uniforms.uTime.value = elapsed;
+        frothMat.uniforms.uAge.value = whaleSplashAge;
+        const sprayDone = whaleSplashAge > 2.4;
+        whaleSprayMesh.visible = !sprayDone;
+        if (!sprayDone) {
+          const st = whaleSplashAge;
+          const g = 9.2;
+          const fadeScale = Math.max(0.01, 1 - st / 2.4);
+          for (let i = 0; i < WHALE_SPRAY_COUNT; i++) {
+            const sd = spraySeeds[i];
+            const px = whaleSplashPos.x + sd.ox + sd.vx * st;
+            const py = Math.max(
+              whaleSplashPos.y - 0.3,
+              whaleSplashPos.y + sd.vy * st - 0.5 * g * st * st,
+            );
+            const pz = whaleSplashPos.z + sd.oz + sd.vz * st;
+            sprayDummy.position.set(px, py, pz);
+            sprayDummy.scale.setScalar(sd.size * (0.45 + fadeScale * 0.95));
+            sprayDummy.updateMatrix();
+            whaleSprayMesh.setMatrixAt(i, sprayDummy.matrix);
+          }
+          whaleSprayMesh.instanceMatrix.needsUpdate = true;
+        }
+      } else {
+        whaleSprayMesh.visible = false;
+        whaleFrothMesh.visible = false;
       }
 
       // Synchronized porpoising dolphin pod (velocity-aligned pitch + lateral pod stagger)

@@ -451,6 +451,15 @@ export const GUIDE_FLORA_TERRAIN: GuideSystem[] = [
       'Parent colony centers with Box-Muller Gaussian daughter tufts so flowers grow in organic drifts rather than uniform noise.',
   },
   {
+    name: '18 Native Botanical Tree Species & Layered Leaf Sprays',
+    category: 'Botanical Trees',
+    locations: 'All vegetated biomes (18 instanced species)',
+    equation:
+      'rₚ² = Σ r_c²; x(y) = δ(y/L)²·²; r(y) = r₀ + A·e^(−ky)(1 + ε·cos(mθ))',
+    summary:
+      'Includes weeping willows with tapering curtain ribbons, double-ringed bamboo culms with twig leaf fans, cathedral-buttress bayou cypresses with arching water roots & lacy Spanish moss, tiered old-growth sequoias, lenticel-banded silver birches, leaning coastal palms, wind-sculpted cliff cypresses, plank-buttress jungle banyans, stilt-root mangroves, umbrella acacias, spiral-grained junipers, moonlit sakura, sprawling live oaks, autumn maples, and golden subalpine larches.',
+  },
+  {
     name: 'GPU Upward-Normal Canopy Snow Deposition',
     category: 'Shader / Flora',
     locations:
