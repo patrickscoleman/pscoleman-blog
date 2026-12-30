@@ -52,6 +52,10 @@ import {
 } from './fractalGeometry';
 import { FireflySystem } from './fireflies';
 import { WildlifeSystem } from './wildlife';
+import {
+  EcologicalInteractionsSystem,
+  type FloraPerchAnchors,
+} from './ecologicalInteractions';
 import { WeatherEngine, WeatherTelemetry } from './weatherEngine';
 import {
   createBinghamLavaMesh,
@@ -151,6 +155,9 @@ export interface ForestWorld {
     onPsychedelicStart?: () => void;
     onWhaleSong?: () => void;
     onGeyserErupt?: () => void;
+    onWaterSplash?: (intensity: number) => void;
+    onWoodpeckerDrum?: () => void;
+    onBirdCall?: (kind: 'kingfisher' | 'hawk' | 'swallow') => void;
   }) => {
     weather: WeatherTelemetry;
     activeFormula: string;
@@ -564,9 +571,9 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   horizonRing.position.y = -3.5;
   scene.add(horizonRing);
 
-  // --- 28-BIOME FRACTAL TERRAIN WITH NATURAL ECOTONE BLENDING ---
-  const terrainSize = 720;
-  const terrainSegs = 220;
+  // --- 28-BIOME FRACTAL TERRAIN WITH NATURAL ECOTONE BLENDING (+45% GRAND LOOP!) ---
+  const terrainSize = 1020;
+  const terrainSegs = 240;
   const terrainGeo = track(
     new THREE.PlaneGeometry(terrainSize, terrainSize, terrainSegs, terrainSegs),
   );
@@ -692,12 +699,17 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
       trailCol.lerp(dummyTrail2, blend.blendWeight);
     }
 
-    // V17 Slope-Aware Geological Shading: steep grades expose stratified rock, hollows gather damp humus
-    const hx = pathData.getTerrainHeight(x + 1.5, z);
-    const hz = pathData.getTerrainHeight(x, z + 1.5);
-    const slopeMag = Math.hypot(hx - y, hz - y) / 1.5;
-    if (slopeMag > 0.36) {
-      const rockMix = Math.min(0.62, (slopeMag - 0.36) * 1.15);
+    // Slope- & Altitude-Aware Geological Shading:
+    // Steep cliffs expose bare granite/slate rock while high alpine benches accumulate snow!
+    const hx = pathData.getTerrainHeight(x + 1.8, z);
+    const hz = pathData.getTerrainHeight(x, z + 1.8);
+    const slopeMag = Math.hypot(hx - y, hz - y) / 1.8;
+    if (y > 12.5 && slopeMag < 0.44) {
+      const snowMix = Math.min(0.88, (y - 12.5) * 0.14);
+      tmpCol.lerp(cSnow, snowMix);
+    }
+    if (slopeMag > 0.34) {
+      const rockMix = Math.min(0.76, (slopeMag - 0.34) * 1.28);
       tmpCol.lerp(cSlopeRock, rockMix);
     }
 
@@ -2173,13 +2185,13 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     });
   }
 
-  // --- EPHEMERAL PHASING UNNATURAL ANOMALIES (Fade in & out of existence rarely!) ---
+  // --- 6 RANDOMIZED EPHEMERAL PHASING INORGANIC ANOMALIES (Poisson-timed arrivals!) ---
   const anomalyGroup = new THREE.Group();
   const anomalyMat = track(
     new THREE.MeshStandardMaterial({
       color: 0xe6f8ff,
       emissive: 0x88e6ff,
-      emissiveIntensity: 1.4,
+      emissiveIntensity: 1.65,
       transparent: true,
       opacity: 0,
       side: THREE.DoubleSide,
@@ -2202,16 +2214,107 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   );
   doorTop.position.set(0, 1.8, 0);
   doorwayGroup.add(doorL, doorR, doorTop);
-  doorwayGroup.visible = false;
+  const astrolabeGroup = new THREE.Group();
+  for (let r = 0; r < 3; r++) {
+    const ring = new THREE.Mesh(
+      track(new THREE.TorusGeometry(1.5 - r * 0.36, 0.045, 8, 28)),
+      anomalyMat,
+    );
+    ring.rotation.set(r * 0.9, r * 1.1, 0);
+    astrolabeGroup.add(ring);
+  }
+  const octaMesh = new THREE.Mesh(
+    track(new THREE.OctahedronGeometry(1.25, 0)),
+    anomalyMat,
+  );
+  const stairGroup = new THREE.Group();
+  const stepGeo = track(new THREE.BoxGeometry(1.4, 0.12, 0.42));
+  for (let st = 0; st < 5; st++) {
+    const step = new THREE.Mesh(stepGeo, anomalyMat);
+    step.position.set(0, (st - 2) * 0.48, (st - 2) * 0.46);
+    stairGroup.add(step);
+  }
+  const forkGroup = new THREE.Group();
+  const forkStem = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.08, 0.1, 1.4, 8)),
+    anomalyMat,
+  );
+  forkStem.position.y = -0.7;
+  const tineGeo = track(new THREE.CylinderGeometry(0.06, 0.07, 2.2, 8));
+  const tineL = new THREE.Mesh(tineGeo, anomalyMat);
+  tineL.position.set(-0.38, 0.9, 0);
+  const tineR = new THREE.Mesh(tineGeo, anomalyMat);
+  tineR.position.set(0.38, 0.9, 0);
+  const forkBar = new THREE.Mesh(
+    track(new THREE.BoxGeometry(0.86, 0.12, 0.12)),
+    anomalyMat,
+  );
+  forkBar.position.y = -0.08;
+  forkGroup.add(forkStem, tineL, tineR, forkBar);
 
-  anomalyGroup.add(mobiusMesh, doorwayGroup);
+  const anomalyForms: THREE.Object3D[] = [
+    mobiusMesh,
+    doorwayGroup,
+    astrolabeGroup,
+    octaMesh,
+    stairGroup,
+    forkGroup,
+  ];
+  for (const af of anomalyForms) {
+    af.visible = false;
+    anomalyGroup.add(af);
+  }
   const anomalyLight = new THREE.PointLight(0x88e6ff, 0, 22, 1.5);
   anomalyGroup.add(anomalyLight);
   scene.add(anomalyGroup);
 
-  let anomalyCooldown = 38 + rng() * 35;
+  const anomalyHues = [0x88e6ff, 0xffd27a, 0xc492ff, 0x76f4c8, 0xff94b8];
+  let anomalyCooldown = 18 + rng() * 28;
   let anomalyAge = 999;
   const anomalyDuration = 22;
+
+  // Real flora perch anchors & living ecological interactions (splashes, dragonflies, 6 bird species!)
+  const floraAnchors: FloraPerchAnchors = {
+    trunks: [],
+    reeds: [],
+    flowers: [],
+    branches: [],
+  };
+  for (let i = 0; i < 18; i++) {
+    const t = rng();
+    const pt = pathData.curve.getPointAt(t);
+    const tang = pathData.curve.getTangentAt(t).normalize();
+    const side = i % 2 === 0 ? 1 : -1;
+    const lat = 4.2 + rng() * 5.2;
+    const tx = pt.x - tang.z * side * lat;
+    const tz = pt.z + tang.x * side * lat;
+    floraAnchors.trunks.push(
+      new THREE.Vector3(tx, pathData.getTerrainHeight(tx, tz), tz),
+    );
+  }
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + rng() * 0.3;
+    const r = 9.5 + rng() * 6.5;
+    const rx = pathData.bayouCenter.x + Math.cos(a) * r;
+    const rz = pathData.bayouCenter.z + Math.sin(a) * r;
+    floraAnchors.reeds.push(
+      new THREE.Vector3(rx, pathData.getTerrainHeight(rx, rz), rz),
+    );
+  }
+  for (let i = 0; i < 18; i++) {
+    const fz = i % 3 === 0 ? 'moor' : i % 3 === 1 ? 'downs' : 'jungleriver';
+    const ft = (ZONE_BY_ID[fz].progressStart + rng() / ZONE_COUNT) % 1;
+    const pt = pathData.curve.getPointAt(ft);
+    const fx = pt.x + (rng() - 0.5) * 9.0;
+    const fzPos = pt.z + (rng() - 0.5) * 9.0;
+    floraAnchors.flowers.push(
+      new THREE.Vector3(fx, pathData.getTerrainHeight(fx, fzPos), fzPos),
+    );
+  }
+  const ecological = track(
+    new EcologicalInteractionsSystem(pathData, floraAnchors),
+  );
+  scene.add(ecological.root);
 
   // Rare psychedelic skyscape timer (~every 85-130s for ~24s)
   let psychCooldown = 55 + rng() * 45;
@@ -2562,6 +2665,9 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     onPsychedelicStart,
     onWhaleSong,
     onGeyserErupt,
+    onWaterSplash,
+    onWoodpeckerDrum,
+    onBirdCall,
   }) => {
     const pulse = audioReactive ? beatPulse : 0;
     const breath = audioReactive ? breathWave : 0.5;
@@ -2776,32 +2882,44 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     lavaGlow.intensity =
       34 + Math.sin(elapsed * 3.1) * 7 + Math.cos(elapsed * 5.7) * 4;
 
-    // Ephemeral phasing unnatural anomaly (materializes off-trail for ~22s, then dissolves!)
+    // Ephemeral phasing unnatural anomaly (6 randomized surreal forms on a Poisson arrival process!)
     anomalyCooldown -= delta;
     if (anomalyCooldown <= 0) {
       anomalyAge = 0;
-      anomalyCooldown = 55 + rng() * 45;
-      const ahead = cameraPos.clone().addScaledVector(cameraForward, 18);
-      const sideOff = (rng() < 0.5 ? -1 : 1) * (4.5 + rng() * 4.0);
+      anomalyCooldown = Math.max(
+        22,
+        Math.min(110, -Math.log(Math.max(0.05, rng())) * 46),
+      );
+      const distAhead = 15 + rng() * 14;
+      const ahead = cameraPos.clone().addScaledVector(cameraForward, distAhead);
+      const sideOff = (rng() < 0.5 ? -1 : 1) * (3.5 + rng() * 7.5);
       const ax = ahead.x - cameraForward.z * sideOff;
       const az = ahead.z + cameraForward.x * sideOff;
       anomalyGroup.position.set(
         ax,
-        pathData.getTerrainHeight(ax, az) + 2.8,
+        pathData.getTerrainHeight(ax, az) + 1.8 + rng() * 2.8,
         az,
       );
-      const showDoor = rng() < 0.45;
-      mobiusMesh.visible = !showDoor;
-      doorwayGroup.visible = showDoor;
+      anomalyGroup.scale.setScalar(0.75 + rng() * 0.65);
+      const chosenIdx = Math.floor(rng() * anomalyForms.length);
+      for (let k = 0; k < anomalyForms.length; k++) {
+        anomalyForms[k].visible = k === chosenIdx;
+      }
+      const nextHue = anomalyHues[Math.floor(rng() * anomalyHues.length)];
+      anomalyMat.emissive.setHex(nextHue);
+      anomalyLight.color.setHex(nextHue);
     }
     let anomalyVisible = false;
     if (anomalyAge < anomalyDuration) {
       anomalyAge += delta;
       const env = Math.sin((anomalyAge / anomalyDuration) * Math.PI);
-      anomalyMat.opacity = env * 0.88;
-      anomalyLight.intensity = env * 14;
+      anomalyMat.opacity = env * 0.9;
+      anomalyLight.intensity = env * 16;
       anomalyGroup.rotation.y = elapsed * 0.35;
       mobiusMesh.rotation.x = elapsed * 0.22;
+      astrolabeGroup.rotation.x = elapsed * 0.28;
+      astrolabeGroup.rotation.z = elapsed * 0.19;
+      octaMesh.rotation.x = elapsed * 0.32;
       anomalyGroup.visible = env > 0.02;
       anomalyVisible = anomalyGroup.visible;
     } else {
@@ -2876,6 +2994,19 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
       onOwlCall,
       onWingRustle,
       onFrogCroak,
+      onFrogSplash: (sx, sy, sz) => {
+        ecological.splashes.spawnSplash(sx, sy, sz, 0.72);
+        if (onWaterSplash) onWaterSplash(0.65);
+      },
+    });
+
+    const ecologicalFormula = ecological.update({
+      elapsed,
+      delta,
+      cameraPos,
+      onWaterSplash,
+      onWoodpeckerDrum,
+      onBirdCall,
     });
 
     // Wet-surface specular reflection boost during rain squalls or near bayou/cove!
@@ -2955,7 +3086,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
       );
     } else if (zone === 'peaks') {
       activeFormulas.push(
-        `RIDGED MULTIFRACTAL · H = Σ(1−|n|)²·2⁻ᵏ  [elev=${elevStr}]`,
+        `HYDRAULIC RIDGE · H = Σ wₖ(1−|n|)²/(1+α‖∇H‖²)  [elev=${elevStr}]`,
       );
     } else {
       activeFormulas.push(
@@ -2963,7 +3094,8 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
       );
       activeFormulas.push(`FRACTAL CANOPY · rₙ = r₀·0.66ⁿ  [gust=${gustStr}×]`);
     }
-    if (wildlifeFormula) activeFormulas.push(wildlifeFormula);
+    if (ecologicalFormula) activeFormulas.push(ecologicalFormula);
+    else if (wildlifeFormula) activeFormulas.push(wildlifeFormula);
     if (skyVisibility > 0.35) {
       activeFormulas.push(
         `LUNAR PHASE · I = max(0,n·s)·fbm(maria)  [φ=${(phaseAngle % 6.28).toFixed(2)}rad]`,
