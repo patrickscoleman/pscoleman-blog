@@ -359,6 +359,9 @@ export class ForestEngine {
 
   setSafeAreaTop(px: number) {
     this.safeAreaTopPx = Math.max(0, px);
+    if (!this.hasEntered && !this.disposed) {
+      this.renderFrame(0.001);
+    }
   }
 
   enterWalk(withSound: boolean) {
@@ -416,7 +419,11 @@ export class ForestEngine {
   }
 
   setHudHover(target: HudHoverTarget) {
+    if (this.hudHover === target) return;
     this.hudHover = target;
+    if (!this.hasEntered && !this.disposed) {
+      this.renderFrame(0.001);
+    }
   }
 
   setMapOpen(open: boolean) {
@@ -563,6 +570,8 @@ export class ForestEngine {
       beatPulse: this.lastBeatPulse,
       cellSizeCss: this.cellSizeCss,
       hudCellCss: this.hudCellCss,
+      hudCols: this.hudGrid.width,
+      hudRows: this.hudGrid.height,
       isCompact: this.isCompact,
     });
   }
@@ -1243,28 +1252,27 @@ export class ForestEngine {
       }
     }
 
-    // Update integrated 1:1 WebGL ASCII-Layer HUD DataTexture (only once user crosses the entry threshold!)
-    if (this.hasEntered) {
-      const topRowOffset = Math.round(this.safeAreaTopPx / this.hudCellCss);
-      this.hudGrid.update({
-        isPlaying: this.isPlaying,
-        mapOpen: this.mapOpen,
-        zenFullscreen: this.zenFullscreen,
-        compact: this.isCompact,
-        topRowOffset,
-        zoneLabel: getProceduralZoneName(zone.id, this.nameSeed),
-        loopCount: this.loopCount + 1,
-        weatherLabel: weatherDef.label,
-        formulas: this.hudFormulas,
-        musicLine: this.musicLine,
-        streamLine: this.streamLine,
-        soundEnabled: this.soundEnabled,
-        soundActive: this.soundActive,
-        beatPulse: audioMetrics.beatPulse,
-        hoverTarget: this.hudHover,
-        showInitialHint: this.showInitialHint,
-      });
-    }
+    // Update integrated 1:1 WebGL ASCII-Layer HUD DataTexture (both threshold & active walk!)
+    const topRowOffset = Math.round(this.safeAreaTopPx / this.hudCellCss);
+    this.hudGrid.update({
+      hasEntered: this.hasEntered,
+      isPlaying: this.isPlaying,
+      mapOpen: this.mapOpen,
+      zenFullscreen: this.zenFullscreen,
+      compact: this.isCompact,
+      topRowOffset,
+      zoneLabel: getProceduralZoneName(zone.id, this.nameSeed),
+      loopCount: this.loopCount + 1,
+      weatherLabel: weatherDef.label,
+      formulas: this.hudFormulas,
+      musicLine: this.musicLine,
+      streamLine: this.streamLine,
+      soundEnabled: this.soundEnabled,
+      soundActive: this.soundActive,
+      beatPulse: audioMetrics.beatPulse,
+      hoverTarget: this.hudHover,
+      showInitialHint: this.showInitialHint,
+    });
 
     // V19: Occasional restrained concentric pre-ASCII 3D world ripple (~every 26-42s)
     this.rippleCooldown -= delta;

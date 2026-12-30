@@ -45,46 +45,36 @@ const ACCENT_BY_ID = new Map<string, string>(
 
 export default function NatureWalkInfoPage() {
   return (
-    <main id="main-content" tabIndex={-1} className="nw-guide-stage">
-      <nav aria-label="Field guide HUD" className="nw-guide-hud">
-        <div className="nw-guide-hud-left">
-          <span className="nw-guide-hud-title">
-            <span className="nw-guide-beacon" aria-hidden="true">
-              ●
-            </span>{' '}
-            NATURE WALK · FIELD GUIDE
-          </span>
-          <span className="nw-guide-hud-meta">
-            29 REALMS · 21+ SPECIES · 16 WEATHER STATES
+    <main id="main-content" tabIndex={-1} className="nw-ledger">
+      <nav aria-label="Field guide navigation" className="nw-ledger-bar">
+        <div className="nw-ledger-bar-left">
+          <span>● NATURE WALK · FIELD LEDGER</span>
+          <span className="nw-ledger-bar-meta">
+            · 29 REALMS · 21+ SPECIES · 16 WEATHER
           </span>
         </div>
-        <div className="nw-guide-hud-actions">
-          <Link href="/art/naturewalk" className="nw-guide-hud-btn">
+        <div className="nw-ledger-bar-right">
+          <Link href="/art/naturewalk" className="nw-ledger-cmd">
             [ WALK ]
           </Link>
-          <Link href="/art" className="nw-guide-hud-btn">
+          <Link href="/art" className="nw-ledger-cmd">
             [ ART ]
           </Link>
         </div>
       </nav>
 
-      <div className="nw-guide-shell">
-        <header className="nw-guide-header">
-          <div className="nw-guide-glyphs" aria-hidden="true">
-            · : ~ ░ ▒ 山 川 木 雨 雪 火 ✦ ◌ ≋ ▲ ƒ
-          </div>
-          <p className="nw-guide-kicker">
-            &gt; CODEX.INDEX · PROCEDURAL ECOLOGY &amp; EQUATIONS
+      <div className="nw-ledger-body">
+        <header className="nw-ledger-head">
+          <pre className="nw-ledger-motif" aria-hidden="true">
+            {'· : ~ ░ ▒ 山 川 木 雨 雪 火 ✦ ◌ ≋ ▲ ƒ'}
+          </pre>
+          <h1 className="nw-ledger-title">NATURE WALK — FIELD LEDGER</h1>
+          <p className="nw-ledger-lead">
+            Catalog of the nocturnal 3D dithered multi-script ASCII world: every
+            biome, tree, flower, animal, weather process, musical rule, and
+            governing equation.
           </p>
-          <h1 className="nw-guide-title">NATURE WALK</h1>
-          <p className="nw-guide-lead">
-            Field manual for the nocturnal 3D dithered multi-script ASCII
-            walkthrough—every biome, botanical species, animal, weather system,
-            generative musical algorithm, and the exact mathematical equations
-            shaping the world.
-          </p>
-
-          <nav aria-label="Sections" className="nw-guide-toc">
+          <nav aria-label="Sections" className="nw-ledger-toc">
             <a href="#realms">[ 01 REALMS ]</a>
             <a href="#flora">[ 02 FLORA ]</a>
             <a href="#wildlife">[ 03 WILDLIFE ]</a>
@@ -93,57 +83,46 @@ export default function NatureWalkInfoPage() {
           </nav>
         </header>
 
-        <section id="realms" className="nw-guide-section">
-          <div className="nw-guide-section-head">
-            <h2 className="nw-guide-section-title">01 · THE 29 REALMS</h2>
-            <p className="nw-guide-section-sub">
-              Each realm regenerates its place name and 3D relief map position
-              on open, blending across climate ecotones.
-            </p>
-          </div>
+        <section id="realms" className="nw-ledger-sec">
+          <h2 className="nw-ledger-sec-title">┌─── 01 · THE 29 REALMS</h2>
+          <p className="nw-ledger-sec-sub">
+            Place names and 3D relief positions regenerate on each map open,
+            blending across climate ecotones.
+          </p>
 
           {CLIMATE_GROUPS.map((group) => {
             const realms = GUIDE_REALMS.filter((r) => r.climate === group);
             return (
-              <div key={group} className="nw-guide-group">
-                <h3 className="nw-guide-group-title">
-                  ─── {group} [{realms.length}]
+              <div key={group} className="nw-ledger-group">
+                <h3 className="nw-ledger-group-title">
+                  ├── {group} ({realms.length})
                 </h3>
-                <div className="nw-guide-grid">
+                <div className="nw-ledger-list">
                   {realms.map((realm) => {
-                    const accent = ACCENT_BY_ID.get(realm.id) ?? '#9be8c4';
+                    const accent = ACCENT_BY_ID.get(realm.id) ?? '#a6cbb8';
                     return (
-                      <article
-                        key={realm.id}
-                        className="nw-guide-entry"
-                        style={{ borderLeftColor: accent }}
-                      >
-                        <div className="nw-guide-entry-head">
-                          <h4 className="nw-guide-entry-name">
-                            <span
-                              className="nw-guide-entry-sym"
-                              style={{ color: accent }}
-                            >
+                      <article key={realm.id} className="nw-ledger-row">
+                        <div className="nw-ledger-row-head">
+                          <h4 className="nw-ledger-row-name">
+                            <span style={{ color: accent }}>
                               {realm.symbol}
-                            </span>
+                            </span>{' '}
                             {realm.name}
                           </h4>
-                          <span className="nw-guide-entry-tag">
+                          <span className="nw-ledger-row-tag">
                             ♪ {realm.musicMode}
                           </span>
                         </div>
-                        <p className="nw-guide-entry-desc">
+                        <p className="nw-ledger-row-desc">
                           {realm.description}
                         </p>
-                        <p className="nw-guide-meta">
-                          <span className="nw-guide-meta-key">SEEN</span>{' '}
-                          {realm.inhabitants}
+                        <p className="nw-ledger-row-meta">
+                          <span>SEEN:</span> {realm.inhabitants}
                         </p>
-                        <p className="nw-guide-meta">
-                          <span className="nw-guide-meta-key">WEATHER</span>{' '}
-                          {realm.weather}
+                        <p className="nw-ledger-row-meta">
+                          <span>WEATHER:</span> {realm.weather}
                         </p>
-                        <div className="nw-guide-eq">ƒ {realm.equation}</div>
+                        <div className="nw-ledger-eq">ƒ {realm.equation}</div>
                       </article>
                     );
                   })}
@@ -153,120 +132,108 @@ export default function NatureWalkInfoPage() {
           })}
         </section>
 
-        <section id="flora" className="nw-guide-section">
-          <div className="nw-guide-section-head">
-            <h2 className="nw-guide-section-title">
-              02 · BOTANICAL FLORA &amp; TERRAIN
-            </h2>
-            <p className="nw-guide-section-sub">
-              Procedural plants, flowers, and landforms sculpted with botanical
-              geometry and geomorphology equations.
-            </p>
-          </div>
-          <div className="nw-guide-grid">
+        <section id="flora" className="nw-ledger-sec">
+          <h2 className="nw-ledger-sec-title">
+            ┌─── 02 · BOTANICAL FLORA &amp; TERRAIN
+          </h2>
+          <p className="nw-ledger-sec-sub">
+            Procedural trees, flowers, and landforms built with botanical
+            geometry and geomorphology equations.
+          </p>
+          <div className="nw-ledger-list">
             {GUIDE_FLORA_TERRAIN.map((item) => (
-              <article key={item.name} className="nw-guide-entry">
-                <div className="nw-guide-entry-head">
-                  <h3 className="nw-guide-entry-name">{item.name}</h3>
-                  <span className="nw-guide-entry-tag">{item.category}</span>
+              <article key={item.name} className="nw-ledger-row">
+                <div className="nw-ledger-row-head">
+                  <h3 className="nw-ledger-row-name">{item.name}</h3>
+                  <span className="nw-ledger-row-tag">{item.category}</span>
                 </div>
-                <p className="nw-guide-entry-desc">{item.summary}</p>
-                <p className="nw-guide-meta">
-                  <span className="nw-guide-meta-key">WHERE</span>{' '}
-                  {item.locations}
+                <p className="nw-ledger-row-desc">{item.summary}</p>
+                <p className="nw-ledger-row-meta">
+                  <span>WHERE:</span> {item.locations}
                 </p>
-                <div className="nw-guide-eq">ƒ {item.equation}</div>
+                <div className="nw-ledger-eq">ƒ {item.equation}</div>
               </article>
             ))}
           </div>
         </section>
 
-        <section id="wildlife" className="nw-guide-section">
-          <div className="nw-guide-section-head">
-            <h2 className="nw-guide-section-title">
-              03 · WILDLIFE &amp; INTERACTIONS
-            </h2>
-            <p className="nw-guide-section-sub">
-              Every mammal, bird, bat, reptile, amphibian, marine creature, and
-              insect with its biome habitat and biomechanical movement law.
-            </p>
-          </div>
-          <div className="nw-guide-grid">
+        <section id="wildlife" className="nw-ledger-sec">
+          <h2 className="nw-ledger-sec-title">
+            ┌─── 03 · WILDLIFE &amp; INTERACTIONS
+          </h2>
+          <p className="nw-ledger-sec-sub">
+            Mammals, birds, bats, reptiles, amphibians, marine life, and insects
+            with biome habitats and biomechanical movement laws.
+          </p>
+          <div className="nw-ledger-list">
             {GUIDE_WILDLIFE.map((item) => (
-              <article key={item.name} className="nw-guide-entry">
-                <div className="nw-guide-entry-head">
-                  <h3 className="nw-guide-entry-name">{item.name}</h3>
-                  <span className="nw-guide-entry-tag">{item.category}</span>
+              <article key={item.name} className="nw-ledger-row">
+                <div className="nw-ledger-row-head">
+                  <h3 className="nw-ledger-row-name">{item.name}</h3>
+                  <span className="nw-ledger-row-tag">{item.category}</span>
                 </div>
-                <p className="nw-guide-entry-desc">{item.summary}</p>
-                <p className="nw-guide-meta">
-                  <span className="nw-guide-meta-key">HABITAT</span>{' '}
-                  {item.locations}
+                <p className="nw-ledger-row-desc">{item.summary}</p>
+                <p className="nw-ledger-row-meta">
+                  <span>HABITAT:</span> {item.locations}
                 </p>
-                <div className="nw-guide-eq">ƒ {item.equation}</div>
+                <div className="nw-ledger-eq">ƒ {item.equation}</div>
               </article>
             ))}
           </div>
         </section>
 
-        <section id="weather" className="nw-guide-section">
-          <div className="nw-guide-section-head">
-            <h2 className="nw-guide-section-title">
-              04 · WEATHER &amp; ATMOSPHERIC PHYSICS
-            </h2>
-            <p className="nw-guide-section-sub">
-              Driven by a biome-gated Continuous-Time Markov Chain (CTMC) and
-              shared Ornstein-Uhlenbeck stochastic wind gusts.
-            </p>
-          </div>
-          <div className="nw-guide-grid">
+        <section id="weather" className="nw-ledger-sec">
+          <h2 className="nw-ledger-sec-title">
+            ┌─── 04 · WEATHER &amp; ATMOSPHERIC PHYSICS
+          </h2>
+          <p className="nw-ledger-sec-sub">
+            Biome-gated Continuous-Time Markov Chain (CTMC) and shared
+            Ornstein-Uhlenbeck wind gusts.
+          </p>
+          <div className="nw-ledger-list">
             {GUIDE_WEATHER.map((item) => (
-              <article key={item.name} className="nw-guide-entry">
-                <div className="nw-guide-entry-head">
-                  <h3 className="nw-guide-entry-name">{item.name}</h3>
-                  <span className="nw-guide-entry-tag">{item.category}</span>
+              <article key={item.name} className="nw-ledger-row">
+                <div className="nw-ledger-row-head">
+                  <h3 className="nw-ledger-row-name">{item.name}</h3>
+                  <span className="nw-ledger-row-tag">{item.category}</span>
                 </div>
-                <p className="nw-guide-entry-desc">{item.summary}</p>
-                <p className="nw-guide-meta">
-                  <span className="nw-guide-meta-key">BIOMES</span>{' '}
-                  {item.locations}
+                <p className="nw-ledger-row-desc">{item.summary}</p>
+                <p className="nw-ledger-row-meta">
+                  <span>BIOMES:</span> {item.locations}
                 </p>
-                <div className="nw-guide-eq">ƒ {item.equation}</div>
+                <div className="nw-ledger-eq">ƒ {item.equation}</div>
               </article>
             ))}
           </div>
         </section>
 
-        <section id="audio-shader" className="nw-guide-section">
-          <div className="nw-guide-section-head">
-            <h2 className="nw-guide-section-title">
-              05 · GENERATIVE MUSIC &amp; ASCII PIPELINE
-            </h2>
-            <p className="nw-guide-section-sub">
-              Web Audio procedural synthesis and 3-pass Half-Float HDR WebGL
-              dithered multi-script rendering.
-            </p>
-          </div>
-          <div className="nw-guide-grid">
+        <section id="audio-shader" className="nw-ledger-sec">
+          <h2 className="nw-ledger-sec-title">
+            ┌─── 05 · GENERATIVE MUSIC &amp; ASCII PIPELINE
+          </h2>
+          <p className="nw-ledger-sec-sub">
+            Web Audio procedural synthesis and 3-pass Half-Float HDR WebGL
+            dithered multi-script rendering.
+          </p>
+          <div className="nw-ledger-list">
             {GUIDE_AUDIO_SHADER.map((item) => (
-              <article key={item.name} className="nw-guide-entry">
-                <div className="nw-guide-entry-head">
-                  <h3 className="nw-guide-entry-name">{item.name}</h3>
-                  <span className="nw-guide-entry-tag">{item.category}</span>
+              <article key={item.name} className="nw-ledger-row">
+                <div className="nw-ledger-row-head">
+                  <h3 className="nw-ledger-row-name">{item.name}</h3>
+                  <span className="nw-ledger-row-tag">{item.category}</span>
                 </div>
-                <p className="nw-guide-entry-desc">{item.summary}</p>
-                <p className="nw-guide-meta">
-                  <span className="nw-guide-meta-key">SCOPE</span>{' '}
-                  {item.locations}
+                <p className="nw-ledger-row-desc">{item.summary}</p>
+                <p className="nw-ledger-row-meta">
+                  <span>SCOPE:</span> {item.locations}
                 </p>
-                <div className="nw-guide-eq">ƒ {item.equation}</div>
+                <div className="nw-ledger-eq">ƒ {item.equation}</div>
               </article>
             ))}
           </div>
         </section>
 
-        <footer className="nw-guide-footer">
-          <Link href="/art/naturewalk" className="nw-guide-hud-btn">
+        <footer className="nw-ledger-foot">
+          <Link href="/art/naturewalk" className="nw-ledger-cmd">
             [ RETURN TO NATURE WALK ]
           </Link>
         </footer>

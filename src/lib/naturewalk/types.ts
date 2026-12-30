@@ -1647,6 +1647,9 @@ export interface ForestHudState {
   cellSizeCss: number;
   /** Fixed locked HUD cell size (7.5px on compact phone, 9.5px on desktop) */
   hudCellCss: number;
+  /** Exact WebGL HUD grid dimensions in character cells */
+  hudCols: number;
+  hudRows: number;
   /** True on narrow phone screens (< 640px) */
   isCompact: boolean;
 }

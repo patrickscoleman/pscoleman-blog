@@ -1,5 +1,5 @@
-/* Full-bleed nocturnal ASCII Field Guide stage (matches /art/naturewalk HUD aesthetic) */
-.nw-guide-stage {
+/* Quiet ink-on-void monochrome ASCII Field Ledger matching the main WebGL ASCII artwork */
+.nw-ledger {
   position: fixed;
   inset: 0;
   z-index: 60;
@@ -7,305 +7,229 @@
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   scroll-behavior: smooth;
-  background-color: #05080a;
-  background-image:
-    radial-gradient(
-      circle at 50% 0%,
-      rgba(22, 54, 48, 0.24) 0%,
-      rgba(5, 8, 10, 0) 56%
-    ),
-    radial-gradient(rgba(155, 232, 196, 0.06) 1px, transparent 1px);
-  background-size:
-    100% 100%,
-    18px 18px;
-  color: #cfe0d4;
+  background: #05080a;
+  color: #cfd9d1;
   font-family: ui-monospace, 'SF Mono', Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
 }
 
-.nw-guide-hud {
+.nw-ledger-bar {
   position: sticky;
   top: 0;
   z-index: 70;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   padding: calc(10px + env(safe-area-inset-top, 0px))
     calc(14px + env(safe-area-inset-right, 0px)) 10px
     calc(14px + env(safe-area-inset-left, 0px));
-  background: linear-gradient(
-    to bottom,
-    rgba(5, 8, 10, 0.96) 0%,
-    rgba(5, 8, 10, 0.84) 76%,
-    transparent 100%
-  );
+  background: rgba(5, 8, 10, 0.94);
+  border-bottom: 1px solid rgba(125, 145, 133, 0.16);
   font-size: 11px;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
-.nw-guide-hud-left {
+.nw-ledger-bar-left {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 8px;
   min-width: 0;
-}
-
-.nw-guide-hud-title {
-  color: #e8f4ee;
-  white-space: nowrap;
-}
-
-.nw-guide-beacon {
-  color: #a8e8c8;
-  margin-right: 4px;
-}
-
-.nw-guide-hud-meta {
-  color: rgba(176, 212, 198, 0.56);
-  font-size: 10px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.nw-guide-hud-actions {
+.nw-ledger-bar-meta {
+  color: #7d9185;
+}
+
+.nw-ledger-bar-right {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
 }
 
-.nw-guide-hud-btn {
-  display: inline-flex;
-  align-items: center;
-  min-height: 36px;
-  padding: 6px 8px;
-  color: #d8ece1;
+.nw-ledger-cmd {
+  color: #cfd9d1;
   text-decoration: none;
-  font-size: 11px;
-  letter-spacing: 0.16em;
+  padding: 4px 6px;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  background: rgba(5, 9, 12, 0.52);
-  text-shadow: 0 0 8px rgba(154, 232, 196, 0.22);
-  transition:
-    color 150ms ease,
-    text-shadow 150ms ease;
 }
 
-.nw-guide-hud-btn:hover,
-.nw-guide-hud-btn:focus-visible {
-  color: #9be8c4;
-  text-shadow: 0 0 12px rgba(155, 232, 196, 0.6);
+.nw-ledger-cmd:hover,
+.nw-ledger-cmd:focus-visible {
+  color: #ffffff;
+  background: rgba(166, 203, 184, 0.14);
   outline: none;
 }
 
-.nw-guide-shell {
-  max-width: 1040px;
+.nw-ledger-body {
+  max-width: 880px;
   margin: 0 auto;
-  padding: 20px 18px calc(72px + env(safe-area-inset-bottom, 0px));
+  padding: 22px 16px calc(68px + env(safe-area-inset-bottom, 0px));
 }
 
-.nw-guide-header {
-  padding-bottom: 24px;
-  border-bottom: 1px dashed rgba(155, 232, 196, 0.2);
+.nw-ledger-head {
+  padding-bottom: 18px;
+  border-bottom: 1px solid rgba(125, 145, 133, 0.2);
 }
 
-.nw-guide-glyphs {
-  margin-bottom: 12px;
+.nw-ledger-motif {
+  margin: 0 0 10px;
+  font: inherit;
   font-size: 11px;
-  letter-spacing: 0.36em;
-  color: rgba(155, 232, 196, 0.34);
+  letter-spacing: 0.24em;
+  color: rgba(125, 145, 133, 0.52);
   overflow: hidden;
-  white-space: nowrap;
 }
 
-.nw-guide-kicker {
+.nw-ledger-title {
   margin: 0 0 8px;
-  font-size: 10.5px;
-  letter-spacing: 0.18em;
-  color: rgba(155, 232, 196, 0.72);
-  text-transform: uppercase;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: #eef5ef;
 }
 
-.nw-guide-title {
-  margin: 0 0 12px;
-  font-size: clamp(1.5rem, 3.6vw, 2.2rem);
-  font-weight: 500;
-  letter-spacing: 0.26em;
-  color: #eef8f2;
-  text-shadow: 0 0 18px rgba(155, 232, 196, 0.22);
+.nw-ledger-lead {
+  max-width: 68ch;
+  margin: 0 0 16px;
+  color: #93a69b;
 }
 
-.nw-guide-lead {
-  max-width: 70ch;
-  margin: 0 0 20px;
-  font-size: 12.5px;
-  line-height: 1.7;
-  color: rgba(207, 224, 212, 0.8);
-}
-
-.nw-guide-toc {
+.nw-ledger-toc {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 14px;
+  gap: 6px 12px;
   font-size: 11px;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
-.nw-guide-toc a {
-  color: rgba(207, 224, 212, 0.78);
+.nw-ledger-toc a {
+  color: #cfd9d1;
   text-decoration: none;
-  padding: 4px 2px;
-  transition:
-    color 140ms ease,
-    text-shadow 140ms ease;
+  padding: 2px 3px;
 }
 
-.nw-guide-toc a:hover,
-.nw-guide-toc a:focus-visible {
-  color: #9be8c4;
-  text-shadow: 0 0 10px rgba(155, 232, 196, 0.5);
+.nw-ledger-toc a:hover,
+.nw-ledger-toc a:focus-visible {
+  color: #ffffff;
+  background: rgba(166, 203, 184, 0.14);
   outline: none;
 }
 
-.nw-guide-section {
-  margin-top: 44px;
-  scroll-margin-top: 68px;
+.nw-ledger-sec {
+  margin-top: 38px;
+  scroll-margin-top: 56px;
 }
 
-.nw-guide-section-head {
-  margin-bottom: 18px;
-}
-
-.nw-guide-section-title {
-  margin: 0 0 6px;
-  font-size: 13.5px;
+.nw-ledger-sec-title {
+  margin: 0 0 4px;
+  font-size: 12.5px;
   font-weight: 600;
-  letter-spacing: 0.22em;
-  color: #e8f4ee;
+  letter-spacing: 0.08em;
+  color: #eef5ef;
   text-transform: uppercase;
 }
 
-.nw-guide-section-sub {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.6;
-  color: rgba(182, 208, 196, 0.68);
+.nw-ledger-sec-sub {
+  margin: 0 0 14px;
+  color: #7d9185;
 }
 
-.nw-guide-group {
-  margin-top: 26px;
+.nw-ledger-group {
+  margin-top: 22px;
 }
 
-.nw-guide-group-title {
-  margin: 0 0 12px;
+.nw-ledger-group-title {
+  margin: 0 0 8px;
   font-size: 11px;
   font-weight: 500;
-  letter-spacing: 0.2em;
-  color: rgba(155, 232, 196, 0.68);
+  letter-spacing: 0.08em;
+  color: #8fa699;
   text-transform: uppercase;
 }
 
-.nw-guide-grid {
+.nw-ledger-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 0 28px;
 }
 
-.nw-guide-entry {
+.nw-ledger-row {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 14px 15px;
-  background: rgba(7, 13, 18, 0.84);
-  border: 1px solid rgba(155, 232, 196, 0.14);
-  border-left: 2px solid rgba(155, 232, 196, 0.42);
+  gap: 5px;
+  padding: 12px 0;
+  border-top: 1px solid rgba(125, 145, 133, 0.16);
 }
 
-.nw-guide-entry-head {
+.nw-ledger-row-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 10px;
 }
 
-.nw-guide-entry-name {
+.nw-ledger-row-name {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.1em;
-  color: #edf7f1;
+  letter-spacing: 0.05em;
+  color: #eef5ef;
   text-transform: uppercase;
 }
 
-.nw-guide-entry-sym {
-  margin-right: 7px;
-}
-
-.nw-guide-entry-tag {
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  color: rgba(168, 214, 228, 0.72);
+.nw-ledger-row-tag {
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  color: #7d9185;
   text-transform: uppercase;
   white-space: nowrap;
 }
 
-.nw-guide-entry-desc {
+.nw-ledger-row-desc {
   margin: 0;
-  font-size: 12px;
-  line-height: 1.58;
-  color: rgba(207, 224, 212, 0.84);
+  color: #b5c4ba;
 }
 
-.nw-guide-meta {
+.nw-ledger-row-meta {
   margin: 0;
   font-size: 11px;
-  line-height: 1.52;
-  color: rgba(182, 206, 196, 0.72);
+  color: #82968a;
 }
 
-.nw-guide-meta-key {
-  color: rgba(155, 232, 196, 0.68);
-  letter-spacing: 0.14em;
-  margin-right: 4px;
+.nw-ledger-row-meta span {
+  color: #9db3a6;
 }
 
-.nw-guide-eq {
-  margin-top: auto;
-  padding-top: 8px;
-  border-top: 1px dashed rgba(155, 232, 196, 0.16);
+.nw-ledger-eq {
+  margin-top: 2px;
   font-size: 11px;
-  line-height: 1.48;
-  color: #9be8c4;
+  color: #a6cbb8;
   word-break: break-word;
 }
 
-.nw-guide-footer {
-  margin-top: 48px;
-  padding-top: 20px;
-  border-top: 1px dashed rgba(155, 232, 196, 0.2);
+.nw-ledger-foot {
+  margin-top: 40px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(125, 145, 133, 0.2);
   display: flex;
   justify-content: center;
 }
 
 @media (max-width: 767px) {
-  .nw-guide-hud-meta {
+  .nw-ledger-bar-meta {
     display: none;
   }
 
-  .nw-guide-hud-title {
-    font-size: 10px;
-    letter-spacing: 0.12em;
-  }
-
-  .nw-guide-hud-btn {
-    font-size: 10px;
-    padding: 6px;
-  }
-
-  .nw-guide-grid {
+  .nw-ledger-list {
     grid-template-columns: 1fr;
   }
 }

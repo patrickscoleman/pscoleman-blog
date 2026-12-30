@@ -1127,6 +1127,8 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     uWindX: { value: 0.6 },
     uWindZ: { value: 0.2 },
     uSnowAccum: { value: 0.0 },
+    uLeafShed: { value: 0.0 },
+    uLeafShedTint: { value: new THREE.Color(0xd8a858) },
   };
   const applyGpuWind = (
     mat: THREE.MeshStandardMaterial,
@@ -1138,6 +1140,8 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
       shader.uniforms.uWindX = gpuWindUniforms.uWindX;
       shader.uniforms.uWindZ = gpuWindUniforms.uWindZ;
       shader.uniforms.uSnowAccum = gpuWindUniforms.uSnowAccum;
+      shader.uniforms.uLeafShed = gpuWindUniforms.uLeafShed;
+      shader.uniforms.uLeafShedTint = gpuWindUniforms.uLeafShedTint;
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
@@ -1145,6 +1149,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
            uniform float uWindTime;
            uniform float uWindX;
            uniform float uWindZ;
+           uniform float uLeafShed;
            ${enableSnowCap ? 'varying float vSnowWorldY;\nvarying vec3 vSnowWorldNorm;' : ''}`,
         )
         .replace(
@@ -1156,7 +1161,15 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
            transformed.z += uWindZ * hWeight * (0.6 + 0.4 * wPhase);
            ${
              enableSnowCap
-               ? `vec4 swPos = vec4(transformed, 1.0);
+               ? `if (uLeafShed > 0.001) {
+                    // Subtle canopy thinning & gust quiver during rare leaf-fall episodes (reveals inner twigs)
+                    float quiver = sin(uWindTime * 8.5 + position.x * 2.4 + position.z * 2.1) * uLeafShed * 0.055;
+                    float thin = 1.0 - uLeafShed * 0.16;
+                    transformed.x = transformed.x * thin + quiver;
+                    transformed.z = transformed.z * thin - quiver * 0.8;
+                    transformed.y -= uLeafShed * 0.08 * clamp(position.y * 0.12, 0.0, 1.0);
+                  }
+                  vec4 swPos = vec4(transformed, 1.0);
                   vec3 swNorm = objectNormal;
                   #ifdef USE_INSTANCING
                     swPos = instanceMatrix * swPos;
@@ -1173,12 +1186,17 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
             '#include <common>',
             `#include <common>
              uniform float uSnowAccum;
+             uniform float uLeafShed;
+             uniform vec3 uLeafShedTint;
              varying float vSnowWorldY;
              varying vec3 vSnowWorldNorm;`,
           )
           .replace(
             '#include <color_fragment>',
             `#include <color_fragment>
+             if (uLeafShed > 0.001) {
+               diffuseColor.rgb = mix(diffuseColor.rgb, uLeafShedTint, uLeafShed * 0.34);
+             }
              float alpineFrost = smoothstep(9.5, 14.8, vSnowWorldY);
              float upwardFace = smoothstep(0.32, 0.78, normalize(vSnowWorldNorm).y);
              float snowCover = upwardFace * clamp(uSnowAccum + alpineFrost, 0.0, 1.0);
@@ -1187,6 +1205,65 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
       }
     };
   };
+
+  // --- RARE AERODYNAMIC FALLING LEAVES & CHERRY BLOSSOMS (Zero GPU cost when idle!) ---
+  const LEAF_FALL_COUNT = 110;
+  const leafQuadGeo = track(new THREE.BufferGeometry());
+  leafQuadGeo.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(
+      [
+        0, 0, -0.14, -0.08, 0.015, 0, 0, 0, 0.14, 0, 0, -0.14, 0, 0, 0.14, 0.08,
+        0.015, 0,
+      ],
+      3,
+    ),
+  );
+  leafQuadGeo.computeVertexNormals();
+  const leafFallMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.86,
+    }),
+  );
+  const leafFallMesh = new THREE.InstancedMesh(
+    leafQuadGeo,
+    leafFallMat,
+    LEAF_FALL_COUNT,
+  );
+  leafFallMesh.visible = false;
+  leafFallMesh.frustumCulled = false;
+  scene.add(leafFallMesh);
+
+  const leafParticles = Array.from({ length: LEAF_FALL_COUNT }, () => ({
+    x: 0,
+    y: 0,
+    z: 0,
+    vt: 0.45 + rng() * 0.35,
+    amp: 0.45 + rng() * 0.55,
+    freq: 1.8 + rng() * 1.9,
+    phase: rng() * Math.PI * 2,
+    yaw: rng() * Math.PI * 2,
+    yawRate: (rng() - 0.5) * 2.4,
+    scale: 0.75 + rng() * 0.65,
+  }));
+  let leafCooldown = 48 + rng() * 55;
+  let leafAge = 999;
+  let leafDuration = 22;
+  let leafSpecies: 'sakura' | 'birch' | 'maple' | 'woodland' = 'birch';
+  const leafDummy = new THREE.Object3D();
+  const leafColTmp = new THREE.Color();
+  const leafShedZones = new Set<ForestZone>([
+    'bamboo',
+    'willow',
+    'ruins',
+    'birch',
+    'waterfall',
+    'quarry',
+    'clearing',
+  ]);
 
   // Bamboo Hollow: Open, legible moonlit jade culms with crisp negative space & intimate paper lanterns
   const bambooGeoA = track(createBambooClusterGeometry(601));
@@ -3668,6 +3745,99 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     gpuWindUniforms.uWindZ.value =
       weatherTelemetry.windZ * (0.42 + weatherTelemetry.blizzardLevel * 0.55);
 
+    // Rare aerodynamic falling leaves & cherry blossoms (95-165s cooldown, deciduous/blossom biomes only!)
+    let leafFormula: string | null = null;
+    if (leafAge >= leafDuration) {
+      leafCooldown -= delta;
+      gpuWindUniforms.uLeafShed.value = THREE.MathUtils.lerp(
+        gpuWindUniforms.uLeafShed.value,
+        0,
+        1 - Math.exp(-delta * 1.4),
+      );
+      leafFallMesh.visible = false;
+      if (leafCooldown <= 0 && leafShedZones.has(zMeta.id)) {
+        leafAge = 0;
+        leafDuration = 18 + rng() * 8;
+        leafCooldown = 95 + rng() * 70;
+        leafSpecies =
+          zMeta.id === 'bamboo' || zMeta.id === 'willow' || zMeta.id === 'ruins'
+            ? 'sakura'
+            : zMeta.id === 'birch'
+              ? 'birch'
+              : zMeta.id === 'waterfall' || zMeta.id === 'quarry'
+                ? 'maple'
+                : 'woodland';
+        const paletteHex =
+          leafSpecies === 'sakura'
+            ? [0xf6d8e4, 0xe8b2c6, 0xfff0f5]
+            : leafSpecies === 'birch'
+              ? [0xdfb64a, 0xeed078, 0xc89a38]
+              : leafSpecies === 'maple'
+                ? [0xc83e2e, 0xe8763e, 0x9e2824]
+                : [0xc4a45a, 0x9db488, 0xd8be78];
+        gpuWindUniforms.uLeafShedTint.value.setHex(paletteHex[0]);
+        for (let i = 0; i < LEAF_FALL_COUNT; i++) {
+          const lp = leafParticles[i];
+          lp.x = cameraPos.x + (rng() - 0.5) * 28;
+          lp.y = cameraPos.y + 1.5 + rng() * 11.5;
+          lp.z = cameraPos.z + (rng() - 0.5) * 28;
+          lp.vt =
+            leafSpecies === 'sakura'
+              ? 0.32 + rng() * 0.24
+              : 0.48 + rng() * 0.34;
+          leafColTmp.setHex(paletteHex[i % paletteHex.length]);
+          leafFallMesh.setColorAt(i, leafColTmp);
+        }
+        if (leafFallMesh.instanceColor) {
+          leafFallMesh.instanceColor.needsUpdate = true;
+        }
+      }
+    } else {
+      leafAge += delta;
+      const env = Math.sin(
+        THREE.MathUtils.clamp(leafAge / leafDuration, 0, 1) * Math.PI,
+      );
+      gpuWindUniforms.uLeafShed.value = env * 0.85;
+      leafFallMat.opacity = Math.min(0.88, env * 1.15);
+      leafFallMesh.visible = env > 0.03;
+      const wx = weatherTelemetry.windX * 0.85;
+      const wz = weatherTelemetry.windZ * 0.85;
+      for (let i = 0; i < LEAF_FALL_COUNT; i++) {
+        const lp = leafParticles[i];
+        const pitch = Math.sin(elapsed * lp.freq + lp.phase) * 0.85;
+        const roll = Math.cos(elapsed * lp.freq * 0.8 + lp.phase) * 0.65;
+        const sinP = Math.sin(pitch);
+        lp.x += (wx + Math.cos(elapsed * lp.freq + lp.phase) * lp.amp) * delta;
+        lp.z += (wz + Math.sin(elapsed * lp.freq + lp.phase) * lp.amp) * delta;
+        lp.y -= lp.vt * (1 - 0.38 * sinP * sinP) * delta;
+        lp.yaw += lp.yawRate * delta;
+
+        // Recycle fallen or far-drifted leaves smoothly into the canopy overhead
+        const groundY = pathData.getTerrainHeight(lp.x, lp.z) + 0.08;
+        if (
+          lp.y < groundY ||
+          Math.abs(lp.x - cameraPos.x) > 18 ||
+          Math.abs(lp.z - cameraPos.z) > 18
+        ) {
+          lp.x = cameraPos.x + (rng() - 0.5) * 26 - wx * 2.5;
+          lp.z = cameraPos.z + (rng() - 0.5) * 26 - wz * 2.5;
+          lp.y = cameraPos.y + 6.5 + rng() * 6.5;
+        }
+        leafDummy.position.set(lp.x, lp.y, lp.z);
+        leafDummy.rotation.set(pitch, lp.yaw, roll);
+        leafDummy.scale.setScalar(
+          lp.scale * (leafSpecies === 'sakura' ? 0.78 : 1.05),
+        );
+        leafDummy.updateMatrix();
+        leafFallMesh.setMatrixAt(i, leafDummy.matrix);
+      }
+      leafFallMesh.instanceMatrix.needsUpdate = true;
+      leafFormula =
+        leafSpecies === 'sakura'
+          ? 'SAKURA DRIFT · ẏ = −vₜ(1−0.38sin²θ), ẋ = wₓ + A·cos(ωt)'
+          : 'LEAF FLUTTER · ẏ = −vₜ(1−0.38sin²θ), ẋ = wₓ + A·cos(ωt)';
+    }
+
     // Fireflies & Wildlife
     fireflySystem.update(
       elapsed,
@@ -3820,6 +3990,10 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
       activeFormulas.push(
         `LUNAR PHASE · I = max(0,n·s)·fbm(maria)  [φ=${(phaseAngle % 6.28).toFixed(2)}rad]`,
       );
+    }
+
+    if (leafFormula) {
+      activeFormulas.unshift(leafFormula);
     }
 
     // Live-ticking secondary physics equation (f2): active weather PDE OR GPU traveling wind wave!

@@ -57,16 +57,20 @@ export function ProceduralMapModal({
   const lastMapTouchEndRef = useRef(0);
   const [dims, setDims] = useState({ w: 1280, h: 800 });
   const [hoveredZone, setHoveredZone] = useState<number | null>(null);
+  const [selectedZone, setSelectedZone] = useState<number | null>(null);
+  const [indexOpen, setIndexOpen] = useState(false);
+  const [projectedPins, setProjectedPins] = useState<
+    { pctX: number; pctY: number }[] | null
+  >(null);
 
   useEffect(() => {
-    if (!open) return;
-    const sync = () => {
-      setDims({ w: window.innerWidth, h: window.innerHeight });
-      rendererRef.current?.resize(window.innerWidth, window.innerHeight);
-    };
-    sync();
-    window.addEventListener('resize', sync);
-    return () => window.removeEventListener('resize', sync);
+    if (!open) {
+      setSelectedZone(null);
+      setHoveredZone(null);
+      setIndexOpen(false);
+      return;
+    }
+    setDims({ w: window.innerWidth, h: window.innerHeight });
   }, [open]);
 
   const isMobile = dims.w < 768;
@@ -402,16 +406,35 @@ export function ProceduralMapModal({
     });
     mapRenderer.setState(null, initIdx);
     rendererRef.current = mapRenderer;
+    const projectAll = () => {
+      setProjectedPins(
+        mapData.nodes.map((nd) =>
+          mapRenderer.projectUvToPct(
+            (nd.col + 0.5) / cols,
+            (nd.row + 0.5) / rows,
+          ),
+        ),
+      );
+    };
+    projectAll();
+    const onResize = () => {
+      setDims({ w: window.innerWidth, h: window.innerHeight });
+      mapRenderer.resize(window.innerWidth, window.innerHeight);
+      projectAll();
+    };
+    window.addEventListener('resize', onResize);
 
     return () => {
+      window.removeEventListener('resize', onResize);
       mapRenderer.dispose();
       rendererRef.current = null;
     };
   }, [open, mapData]);
 
   useEffect(() => {
-    rendererRef.current?.setState(hoveredZone, currentZoneIndex);
-  }, [hoveredZone, currentZoneIndex]);
+    const active = selectedZone ?? hoveredZone;
+    rendererRef.current?.setState(active, currentZoneIndex);
+  }, [hoveredZone, selectedZone, currentZoneIndex]);
 
   if (!open) return null;
 
@@ -420,8 +443,15 @@ export function ProceduralMapModal({
     clientY: number,
     rect: DOMRect,
   ): number | null => {
-    const u = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    const v = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+    const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ndcY = -(((clientY - rect.top) / rect.height) * 2 - 1);
+    const picked = rendererRef.current?.pickUvAtNdc(ndcX, ndcY);
+    const u = picked
+      ? picked.u
+      : Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const v = picked
+      ? picked.v
+      : Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
     const c = Math.max(0, Math.min(cols - 1, Math.floor(u * cols)));
     const r = Math.max(0, Math.min(rows - 1, Math.floor(v * rows)));
     const z = mapData.zoneGrid[r * cols + c];
@@ -429,6 +459,12 @@ export function ProceduralMapModal({
     const oceanIdx = ZONE_LIST.findIndex((zm) => zm.id === 'ocean');
     return oceanIdx >= 0 ? oceanIdx : 0;
   };
+
+  const focusIdx = selectedZone ?? hoveredZone ?? currentZoneIndex;
+  const focusNode = mapData.nodes[focusIdx] ?? mapData.nodes[0];
+  const focusNote = focusNode
+    ? getProceduralZoneDescription(focusNode.meta.id, seed)
+    : '';
 
   return (
     <div
@@ -438,7 +474,26 @@ export function ProceduralMapModal({
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.stopPropagation();
-          onClose();
+          if (indexOpen) {
+            setIndexOpen(false);
+          } else {
+            onClose();
+          }
+        } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          setSelectedZone(
+            (prev) => ((prev ?? currentZoneIndex) + 1) % ZONE_LIST.length,
+          );
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          setSelectedZone(
+            (prev) =>
+              ((prev ?? currentZoneIndex) - 1 + ZONE_LIST.length) %
+              ZONE_LIST.length,
+          );
+        } else if (e.key === 'Enter' && selectedZone !== null) {
+          e.preventDefault();
+          onSelectZone(selectedZone);
         }
       }}
       onClick={(e) => e.stopPropagation()}
@@ -449,7 +504,7 @@ export function ProceduralMapModal({
         <canvas
           ref={canvasRef}
           tabIndex={0}
-          aria-label="Interactive 3D terrain map — click anywhere to teleport"
+          aria-label="Interactive 3D terrain map — hover or tap a region to inspect, click or confirm to travel"
           onPointerDown={(e) => {
             if (e.pointerType === 'touch') {
               mapTouchRef.current = {
@@ -474,6 +529,7 @@ export function ProceduralMapModal({
               ) {
                 t.moved = true;
               }
+              return;
             }
             setHoveredZone(getZoneFromClient(e.clientX, e.clientY, rect));
           }}
@@ -488,7 +544,14 @@ export function ProceduralMapModal({
                   e.clientY,
                   e.currentTarget.getBoundingClientRect(),
                 );
-                if (z !== null) onSelectZone(z);
+                if (z !== null) {
+                  // Two-step touch ergonomics: first tap inspects, second tap on same region travels!
+                  if (selectedZone === z) {
+                    onSelectZone(z);
+                  } else {
+                    setSelectedZone(z);
+                  }
+                }
               }
             }
           }}
@@ -505,11 +568,6 @@ export function ProceduralMapModal({
             );
             if (z !== null) onSelectZone(z);
           }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && hoveredZone !== null) {
-              onSelectZone(hoveredZone);
-            }
-          }}
           style={{ width: `${dims.w}px`, height: `${dims.h}px` }}
           className="nw-map-canvas"
         />
@@ -517,16 +575,27 @@ export function ProceduralMapModal({
         <div className="nw-map-topbar">
           <div className="nw-map-topbar-left">
             <span className="nw-map-title">
-              ● 3D RELIEF CHART #{String((seed * 137) % 9973).padStart(4, '0')}
+              ● CHART #{String((seed * 137) % 9973).padStart(4, '0')}
             </span>
             <span className="nw-map-subtitle">
-              · 29 BIOMES · CLICK ANYWHERE TO TELEPORT
+              · 29 REALMS · {isMobile ? 'TAP TO INSPECT' : 'CLICK TO TRAVEL'}
             </span>
           </div>
           <div className="nw-map-topbar-right">
             <span className="nw-map-compass" style={{ opacity: 0.55 }}>
-              N ↑
+              N↑
             </span>
+            <button
+              type="button"
+              aria-label={indexOpen ? 'Hide Realm Index' : 'Show Realm Index'}
+              onClick={(e) => {
+                e.stopPropagation();
+                setIndexOpen((v) => !v);
+              }}
+              className="nw-map-close"
+            >
+              {indexOpen ? '[ CHART ]' : '[ INDEX ]'}
+            </button>
             <button
               type="button"
               aria-label="Close Map"
@@ -541,103 +610,112 @@ export function ProceduralMapModal({
           </div>
         </div>
 
-        {/* Desktop shows full procedural names on pins; mobile shows compact pins + thumb rail below */}
-        {mapData.nodes.map((nd) => {
-          const isCurrent = nd.meta.index === currentZoneIndex;
-          const isHovered = nd.meta.index === hoveredZone;
-          const isActive = isCurrent || isHovered;
-          const label = isMobile ? nd.meta.shortCode : nd.proceduralName;
-          return (
-            <button
-              key={nd.meta.id}
-              type="button"
-              onMouseEnter={() => setHoveredZone(nd.meta.index)}
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelectZone(nd.meta.index);
-              }}
-              style={{
-                left: `${nd.pctX}%`,
-                top: `${nd.pctY}%`,
-                color: isActive ? '#ffffff' : nd.meta.mapColorAccent,
-              }}
-              className={`nw-map-pin ${isActive ? 'nw-map-pin--active' : ''}`}
-            >
-              {isActive ? '[' : ''}
-              <span
-                className="nw-map-pin-sym"
-                style={{ color: nd.meta.mapColorAccent }}
+        {/* Decluttered 3D-projected ASCII waypoint markers: single glyphs at rest, full name only for focused/current */}
+        {!indexOpen &&
+          mapData.nodes.map((nd, idx) => {
+            const isCurrent = nd.meta.index === currentZoneIndex;
+            const isFocused = nd.meta.index === (selectedZone ?? hoveredZone);
+            const showLabel =
+              isFocused ||
+              (isCurrent && selectedZone === null && hoveredZone === null);
+            const proj = projectedPins?.[idx];
+            const px = Math.max(6, Math.min(94, proj ? proj.pctX : nd.pctX));
+            const py = Math.max(11, Math.min(84, proj ? proj.pctY : nd.pctY));
+            return (
+              <button
+                key={nd.meta.id}
+                type="button"
+                aria-label={`${nd.proceduralName} (${nd.meta.label})`}
+                onMouseEnter={() => setHoveredZone(nd.meta.index)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (isMobile && selectedZone !== nd.meta.index) {
+                    setSelectedZone(nd.meta.index);
+                  } else {
+                    onSelectZone(nd.meta.index);
+                  }
+                }}
+                style={{
+                  left: `${px}%`,
+                  top: `${py}%`,
+                  color: showLabel ? '#eef5ef' : nd.meta.mapColorAccent,
+                }}
+                className={`nw-map-pin ${showLabel ? 'nw-map-pin--active' : ''}`}
               >
-                {isCurrent ? '◎' : nd.meta.mapSymbol}
-              </span>
-              {label}
-              {isActive ? ']' : ''}
-            </button>
-          );
-        })}
+                {showLabel ? '[ ' : ''}
+                <span
+                  className="nw-map-pin-sym"
+                  style={{ color: nd.meta.mapColorAccent }}
+                >
+                  {isCurrent ? '◎' : nd.meta.mapSymbol}
+                </span>
+                {showLabel ? nd.proceduralName : ''}
+                {showLabel ? ' ]' : ''}
+              </button>
+            );
+          })}
+
+        {/* Calm monochrome ASCII Realm Index overlay (toggled by [ INDEX ]) */}
+        {indexOpen && (
+          <div className="nw-map-index">
+            <div className="nw-map-index-head">
+              ─── 29 REALMS · SELECT TO TRAVEL ───
+            </div>
+            <div className="nw-map-index-grid">
+              {mapData.nodes.map((nd) => {
+                const isCurrent = nd.meta.index === currentZoneIndex;
+                return (
+                  <button
+                    key={`idx-${nd.meta.id}`}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectZone(nd.meta.index);
+                    }}
+                    className={`nw-map-index-item${isCurrent ? ' nw-map-index-item--current' : ''}`}
+                  >
+                    <span style={{ color: nd.meta.mapColorAccent }}>
+                      {isCurrent ? '◎' : nd.meta.mapSymbol}
+                    </span>{' '}
+                    <span>{nd.proceduralName}</span>
+                    <span className="nw-map-index-canon">{nd.meta.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="nw-map-bottombar">
-          <div className="nw-map-legend">
-            <span>◎ CURRENT LOCATION</span>
-            <span style={{ color: '#5ab0ec' }}>
-              ≈ 3D GERSTNER OCEAN &amp; RIVERS
+          <div className="nw-map-readout">
+            <span className="nw-map-readout-name">
+              <span style={{ color: focusNode.meta.mapColorAccent }}>
+                {focusNode.meta.index === currentZoneIndex
+                  ? '◎'
+                  : focusNode.meta.mapSymbol}
+              </span>{' '}
+              {focusNode.proceduralName}
             </span>
-            <span>▲ MOONLIT 3D RELIEF</span>
+            <span className="nw-map-readout-note">· {focusNote}</span>
           </div>
-          <span className="nw-map-status">
-            {(() => {
-              const focusIdx =
-                hoveredZone !== null ? hoveredZone : currentZoneIndex;
-              const focusNode = mapData.nodes[focusIdx];
-              if (!focusNode) {
-                return 'RE-GENERATED WITH NEW PLACE NAMES ON EACH OPEN';
-              }
-              const note = getProceduralZoneDescription(
-                focusNode.meta.id,
-                seed,
-              );
-              return hoveredZone !== null
-                ? `TELEPORT → ${focusNode.proceduralName} · ${note}`
-                : `${focusNode.proceduralName} · ${note}`;
-            })()}
-          </span>
-        </div>
-
-        {/* Thumb-friendly scrollable procedural place-name drawer on mobile */}
-        <div className="nw-map-mobile-drawer">
-          <div className="nw-map-mobile-hint">
-            {(() => {
-              const curNode = mapData.nodes[currentZoneIndex];
-              if (!curNode) return 'TAP ANY PLACE TO TELEPORT · 29 BIOMES';
-              return `${curNode.proceduralName} · ${getProceduralZoneDescription(curNode.meta.id, seed)}`;
-            })()}
-          </div>
-          <div className="nw-map-mobile-rail">
-            {mapData.nodes.map((nd) => {
-              const isCurrent = nd.meta.index === currentZoneIndex;
-              return (
-                <button
-                  key={`chip-${nd.meta.id}`}
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelectZone(nd.meta.index);
-                  }}
-                  style={{
-                    color: isCurrent ? '#ffffff' : nd.meta.mapColorAccent,
-                  }}
-                  className={`nw-map-mobile-chip${isCurrent ? ' nw-map-mobile-chip--active' : ''}`}
-                >
-                  {isCurrent ? '[ ' : ''}
-                  <span style={{ marginRight: 5 }}>
-                    {isCurrent ? '◎' : nd.meta.mapSymbol}
-                  </span>
-                  {nd.proceduralName}
-                  {isCurrent ? ' ]' : ''}
-                </button>
-              );
-            })}
-          </div>
+          {selectedZone !== null && selectedZone !== currentZoneIndex ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectZone(selectedZone);
+              }}
+              className="nw-map-travel-btn"
+            >
+              [ TRAVEL → {focusNode.proceduralName} ]
+            </button>
+          ) : (
+            <span className="nw-map-hint">
+              {isMobile
+                ? 'TAP REGION TO INSPECT · [ INDEX ] FOR ALL 29'
+                : '◎ HERE · CLICK REGION OR [ INDEX ] TO TRAVEL'}
+            </span>
+          )}
         </div>
       </div>
     </div>

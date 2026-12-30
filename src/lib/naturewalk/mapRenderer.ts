@@ -422,11 +422,21 @@ export class Map3DRenderer {
     this.loop(performance.now());
   }
 
+  private planeW = 24;
+  private planeH = 18.2;
+  private raycaster = new THREE.Raycaster();
+  private pickPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.35);
+  private pickHit = new THREE.Vector3();
+  private projTmp = new THREE.Vector3();
+  private ndcTmp = new THREE.Vector2();
+
   private buildReliefMesh(input: MapReliefInput, aspect: number) {
     const segX = Math.min(160, input.cols - 1);
     const segY = Math.min(90, input.rows - 1);
     const planeH = 18.2;
     const planeW = planeH * Math.max(1.15, Math.min(2.1, aspect));
+    this.planeW = planeW;
+    this.planeH = planeH;
 
     const geometry = new THREE.PlaneGeometry(planeW, planeH, segX, segY);
     geometry.rotateX(-Math.PI / 2);
@@ -540,6 +550,30 @@ export class Map3DRenderer {
   setPointerTilt(nx: number, ny: number) {
     this.targetTiltX = THREE.MathUtils.clamp(nx, -1, 1);
     this.targetTiltY = THREE.MathUtils.clamp(ny, -1, 1);
+  }
+
+  /** True 3D raycast picking onto the tilted relief plane (zero parallax drift!) */
+  pickUvAtNdc(ndcX: number, ndcY: number): { u: number; v: number } | null {
+    this.camera.updateMatrixWorld();
+    this.ndcTmp.set(ndcX, ndcY);
+    this.raycaster.setFromCamera(this.ndcTmp, this.camera);
+    const hit = this.raycaster.ray.intersectPlane(this.pickPlane, this.pickHit);
+    if (!hit) return null;
+    const u = (hit.x + this.planeW * 0.5) / this.planeW;
+    const v = (hit.z + this.planeH * 0.5) / this.planeH;
+    if (u < 0 || u > 1 || v < 0 || v > 1) return null;
+    return { u, v };
+  }
+
+  /** Projects a relief-grid (u, v) through the actual 3D camera into screen percentages */
+  projectUvToPct(u: number, v: number): { pctX: number; pctY: number } {
+    this.camera.updateMatrixWorld();
+    this.projTmp.set((u - 0.5) * this.planeW, 0.45, (v - 0.5) * this.planeH);
+    this.projTmp.project(this.camera);
+    return {
+      pctX: (this.projTmp.x * 0.5 + 0.5) * 100,
+      pctY: (-this.projTmp.y * 0.5 + 0.5) * 100,
+    };
   }
 
   resize(width: number, height: number) {
