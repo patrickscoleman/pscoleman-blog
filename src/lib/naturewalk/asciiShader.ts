@@ -446,13 +446,15 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     vec2 frag = gl_FragCoord.xy;
     float cellSize = max(4.2, uCellSize);
 
-    // Stationary ASCII grid: rawCell & cellUv NEVER move!
-    // Only the sampled scene & word characters INSIDE the fixed grid slide.
-    vec2 rawCell = floor(frag / cellSize);
-    vec2 cellUv = fract(frag / cellSize);
+    // Stationary ASCII grid anchored to horizontal center on the horizon line (~36% from bottom)
+    // so cell-size breathing radiates smoothly in/out from the horizon vanishing point instead of bottom-left!
+    vec2 gridAnchor = vec2(uResolution.x * 0.5, uResolution.y * 0.36);
+    vec2 relFrag = frag - gridAnchor;
+    vec2 rawCell = floor(relFrag / cellSize);
+    vec2 cellUv = fract(relFrag / cellSize);
 
-    float normRowY = (rawCell.y * cellSize) / uResolution.y;
-    float normColX = (rawCell.x * cellSize) / uResolution.x;
+    float normRowY = (gridAnchor.y + (rawCell.y + 0.5) * cellSize) / uResolution.y;
+    float normColX = (gridAnchor.x + (rawCell.x + 0.5) * cellSize) / uResolution.x;
 
     // Glitch #1: Cosine-Tapered Horizontal Content Slide (fluid silk ribbon shear inside fixed cells)
     float slipBandHalf = (cellSize * 3.6) / uResolution.y;
@@ -473,7 +475,7 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     float slideY = floor(uTearCells * tearTaper + 0.5);
 
     vec2 cellCoord = vec2(rawCell.x + slideX, rawCell.y + slideY);
-    vec2 cellCenterUv = (cellCoord + 0.5) * cellSize / uResolution;
+    vec2 cellCenterUv = (gridAnchor + (cellCoord + 0.5) * cellSize) / uResolution;
 
     // Gentle organic GLSL fBM edge fray
     float aspect = uResolution.x / uResolution.y;
@@ -680,8 +682,10 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
       }
     }
 
-    // Native 1:1 Embedded Single-Word Layer (follows cell slip so words feel woven into the fabric!)
-    vec2 wordLookup = vec2(cellCoord.x, uWordGridSize.y - 1.0 - cellCoord.y);
+    // Native 1:1 Embedded Single-Word Layer (follows horizon-centered grid & cell slip!)
+    vec2 wordOriginOffset = floor(gridAnchor / cellSize);
+    vec2 wordGridCell = cellCoord + wordOriginOffset;
+    vec2 wordLookup = vec2(wordGridCell.x, uWordGridSize.y - 1.0 - wordGridCell.y);
     float isWordCell = 0.0;
     float wordAlpha = 0.0;
     float wordIsEerie = 0.0;
