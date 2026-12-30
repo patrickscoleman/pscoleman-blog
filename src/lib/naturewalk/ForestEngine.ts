@@ -215,6 +215,7 @@ export class ForestEngine {
   private camForward = new THREE.Vector3();
   private baseFwdTmp = new THREE.Vector3();
   private lookTargetTmp = new THREE.Vector3();
+  private moonDirTmp = new THREE.Vector3();
   private accentTargetColor = new THREE.Color();
 
   constructor(
@@ -1266,6 +1267,16 @@ export class ForestEngine {
     u.uMouse.value.set(
       (this.smoothMouseX + 1) * 0.5,
       (this.smoothMouseY + 1) * 0.5,
+    );
+    // Project 3D world moonlight vector into camera view space for directional 3D silhouette rims!
+    this.moonDirTmp
+      .set(38, 62, -32)
+      .normalize()
+      .transformDirection(this.camera.matrixWorldInverse);
+    const mLen = Math.hypot(this.moonDirTmp.x, this.moonDirTmp.y) || 1;
+    (u.uMoonScreenDir.value as THREE.Vector2).set(
+      this.moonDirTmp.x / mLen,
+      this.moonDirTmp.y / mLen,
     );
 
     this.renderer.setRenderTarget(null);

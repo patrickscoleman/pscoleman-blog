@@ -679,7 +679,13 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   };
 
   const dummyTrail2 = new THREE.Color();
-  const cSlopeRock = new THREE.Color(0x5a6268);
+  const cSlopeRock = new THREE.Color(0x525e6c);
+  const cGraniteRib = new THREE.Color(0x7c8a98);
+  const cSubalpineHeather = new THREE.Color(0x6b5c46);
+  const cCanyonRust = new THREE.Color(0x6e2a1c);
+  const cCanyonSandstone = new THREE.Color(0xdc9462);
+  const cCoolVale = new THREE.Color(0x1f363c);
+
   for (let i = 0; i < posAttr.count; i++) {
     const x = posAttr.getX(i);
     const z = posAttr.getZ(i);
@@ -690,7 +696,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     const distToPath = pathData.getDistanceToPath(x, z);
     const trailW = pathData.getTrailWidthAt(x, z);
     const pathFactor = Math.pow(Math.max(0, 1 - distToPath / trailW), 1.45);
-    const n = 0.5 + 0.5 * fbm2D(x * 0.14, z * 0.14, 3);
+    const n = 0.5 + 0.5 * fbm2D(x * 0.08, z * 0.08, 3);
 
     sampleBiomeGround(blend.primary, n, tmpCol, trailCol);
     if (blend.blendWeight > 0.01) {
@@ -699,18 +705,51 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
       trailCol.lerp(dummyTrail2, blend.blendWeight);
     }
 
-    // Slope- & Altitude-Aware Geological Shading:
-    // Steep cliffs expose bare granite/slate rock while high alpine benches accumulate snow!
-    const hx = pathData.getTerrainHeight(x + 1.8, z);
-    const hz = pathData.getTerrainHeight(x, z + 1.8);
-    const slopeMag = Math.hypot(hx - y, hz - y) / 1.8;
-    if (y > 12.5 && slopeMag < 0.44) {
-      const snowMix = Math.min(0.88, (y - 12.5) * 0.14);
+    // Coherent Slope, Aspect & Elevation Strata (breaks up solid color blocks WITHOUT noisy clutter!)
+    const hx = pathData.getTerrainHeight(x + 2.0, z);
+    const hz = pathData.getTerrainHeight(x, z + 2.0);
+    const dHx = (hx - y) / 2.0;
+    const dHz = (hz - y) / 2.0;
+    const slopeMag = Math.hypot(dHx, dHz);
+    // Moonward vs leeward hill/ridge aspect shading (broad, sculptural 3D contours)
+    const aspectShade = THREE.MathUtils.clamp(
+      dHx * 0.65 - dHz * 0.55,
+      -0.5,
+      0.5,
+    );
+    if (aspectShade < -0.06) {
+      tmpCol.lerp(cCoolVale, Math.min(0.42, -aspectShade * 0.72));
+    } else if (aspectShade > 0.08) {
+      tmpCol.multiplyScalar(1.0 + aspectShade * 0.34);
+    }
+
+    // Red-Rock Canyon coherent 1.8m horizontal sedimentary strata bands
+    if (blend.primary === 'canyon') {
+      const band =
+        0.5 + 0.5 * Math.sin(y * 3.4 + fbm2D(x * 0.05, z * 0.05, 2) * 1.1);
+      if (band < 0.35) {
+        tmpCol.lerp(cCanyonRust, (0.35 - band) * 1.6);
+      } else if (band > 0.72) {
+        tmpCol.lerp(cCanyonSandstone, (band - 0.72) * 1.9);
+      }
+    }
+
+    // Elevation-driven alpine belts: Krummholz treeline (9.5-13.5m) -> Granite crags (13.5-16.5m) -> Snow caps (>16m)
+    if (y > 9.2 && y < 14.0 && slopeMag < 0.42) {
+      const treelineBelt = Math.sin(
+        THREE.MathUtils.clamp((y - 9.2) / 4.8, 0, 1) * Math.PI,
+      );
+      tmpCol.lerp(cSubalpineHeather, treelineBelt * 0.36);
+    }
+    if (y > 15.2 && slopeMag < 0.45) {
+      const snowMix = Math.min(0.92, (y - 15.2) * 0.16);
       tmpCol.lerp(cSnow, snowMix);
     }
-    if (slopeMag > 0.34) {
-      const rockMix = Math.min(0.76, (slopeMag - 0.34) * 1.28);
-      tmpCol.lerp(cSlopeRock, rockMix);
+    // Sheer steep cliffs expose bare granite/slate rock & pale ridge ribs right through snow or grass!
+    if (slopeMag > 0.32) {
+      const rockMix = Math.min(0.84, (slopeMag - 0.32) * 1.35);
+      const ribCol = aspectShade > 0.05 ? cGraniteRib : cSlopeRock;
+      tmpCol.lerp(ribCol, rockMix);
     }
 
     tmpCol.lerp(trailCol, pathFactor * 0.85);
@@ -2273,7 +2312,58 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   let anomalyAge = 999;
   const anomalyDuration = 22;
 
-  // Real flora perch anchors & living ecological interactions (splashes, dragonflies, 6 bird species!)
+  // Wind-stunted Krummholz alpine treeline pines (9.0m - 14.2m elevation transition) & mid-slope granite outcrops
+  const krummholzTrunkGeo = track(createFractalPineTree(709).wood);
+  const krummholzLeafGeo = track(createFractalPineTree(709).foliage);
+  const krummholzLeafMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b6852,
+      roughness: 0.9,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const krummholzCount = 52;
+  const krummTrunkMesh = new THREE.InstancedMesh(
+    krummholzTrunkGeo,
+    barkMat,
+    krummholzCount,
+  );
+  const krummLeafMesh = new THREE.InstancedMesh(
+    krummholzLeafGeo,
+    krummholzLeafMat,
+    krummholzCount,
+  );
+  const krummZones: ForestZone[] = ['peaks', 'cloudsea', 'clearing', 'downs'];
+  let kIdx = 0;
+  for (let i = 0; i < 320 && kIdx < krummholzCount; i++) {
+    const kz = krummZones[i % krummZones.length];
+    const kt = (ZONE_BY_ID[kz].progressStart + rng() / ZONE_COUNT) % 1;
+    const pt = pathData.curve.getPointAt(kt);
+    const tang = pathData.curve.getTangentAt(kt).normalize();
+    const side = i % 2 === 0 ? 1 : -1;
+    const lat = 4.5 + rng() * 18.0;
+    const kx = pt.x - tang.z * side * lat;
+    const kzPos = pt.z + tang.x * side * lat;
+    const ky = pathData.getTerrainHeight(kx, kzPos);
+    if (ky < 6.0 || ky > 14.8) continue;
+    // Higher elevation = more wind-stunted & leeward-leaning krummholz!
+    const altFrac = THREE.MathUtils.clamp((ky - 6.0) / 8.8, 0, 1);
+    const sc = THREE.MathUtils.lerp(0.76, 0.38, altFrac) * (0.85 + rng() * 0.3);
+    dummy.position.set(kx, ky - 0.1, kzPos);
+    dummy.scale.setScalar(sc);
+    dummy.rotation.set(0.08 + altFrac * 0.18, rng() * Math.PI * 2, 0.06);
+    dummy.updateMatrix();
+    krummTrunkMesh.setMatrixAt(kIdx, dummy.matrix);
+    krummLeafMesh.setMatrixAt(kIdx, dummy.matrix);
+    kIdx++;
+  }
+  krummTrunkMesh.count = kIdx;
+  krummLeafMesh.count = kIdx;
+  krummTrunkMesh.instanceMatrix.needsUpdate = true;
+  krummLeafMesh.instanceMatrix.needsUpdate = true;
+  scene.add(krummTrunkMesh, krummLeafMesh);
+
+  // Build real flora perch anchors & living ecological interactions (splashes, dragonflies, 6 bird species!)
   const floraAnchors: FloraPerchAnchors = {
     trunks: [],
     reeds: [],

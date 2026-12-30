@@ -1401,8 +1401,12 @@ export function createDistantHorizonRingGeometry(
     if (a < 0) a += Math.PI * 2;
     const p = a / (Math.PI * 2); // 0..1 around the 12-biome loop!
 
-    // Compute biome-matched horizon peak height
-    const ridgeNoise = ridged3D(Math.cos(a) * 3.5, 0.5, Math.sin(a) * 3.5, 4);
+    // Compute biome-matched horizon peak height using Musgrave Ridged Multifractal
+    const ridgeNoise = ridgedMultifractal2D(
+      Math.cos(a) * 3.8 + 1.4,
+      Math.sin(a) * 3.8 - 2.1,
+      5,
+    );
     const softNoise =
       0.5 + 0.5 * fbm2D(Math.cos(a) * 2.2, Math.sin(a) * 2.2, 3);
 
@@ -1417,9 +1421,9 @@ export function createDistantHorizonRingGeometry(
     const wVolcano = Math.exp(-Math.pow(angDist(5.5 / 12) / 0.07, 2)); // Volcanic Cone
     const wCove = Math.exp(-Math.pow(angDist(10.5 / 12) / 0.1, 2)); // Flat Open Ocean
 
-    let crestH = 12 + softNoise * 14;
+    let crestH = 12 + softNoise * 14 + ridgeNoise * 8;
     // Jagged ridged-multifractal alpine peaks
-    crestH += wPeaks * (26 + ridgeNoise * 38);
+    crestH += wPeaks * (24 + ridgeNoise * 44);
     // Flat-topped stratified mesas (clamped plateau)
     crestH += wCanyon * Math.min(28, 18 + softNoise * 22);
     // Iconic conical volcano peak
@@ -1431,11 +1435,22 @@ export function createDistantHorizonRingGeometry(
     const finalY = -12 + vy * (crestH + 12);
     pos.setY(i, finalY);
 
+    // 3-tier geological skyline strata: forested foothill -> dark granite crags -> moonlit snow caps!
+    const cSnowCap = new THREE.Color(0xc2dcf0);
+    const cGraniteWall = new THREE.Color(0x3a4a5a);
+    const cCanyonBand = new THREE.Color(0xb86842);
     tmp.copy(cHill);
-    tmp.lerp(cAlpine, wPeaks * 0.85);
-    tmp.lerp(cCanyon, wCanyon * 0.8);
+    tmp.lerp(cGraniteWall, wPeaks * 0.8);
+    if (wPeaks > 0.25 && vy > 0.62) {
+      tmp.lerp(cSnowCap, ((vy - 0.62) / 0.38) * wPeaks * 0.92);
+    }
+    if (wCanyon > 0.2) {
+      const strata = 0.5 + 0.5 * Math.sin(finalY * 0.65);
+      tmp.lerp(cCanyon, wCanyon * 0.72);
+      tmp.lerp(cCanyonBand, wCanyon * strata * 0.45);
+    }
     tmp.lerp(cVolcano, wVolcano * 0.9);
-    tmp.lerp(cBase, 1 - vy * 0.85);
+    tmp.lerp(cBase, Math.pow(1 - vy, 1.3) * 0.88);
 
     colors[i * 3] = tmp.r;
     colors[i * 3 + 1] = tmp.g;

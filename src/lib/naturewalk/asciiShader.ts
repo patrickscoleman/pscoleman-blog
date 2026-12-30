@@ -227,6 +227,7 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
   uniform vec2 uWordGridSize;
   uniform vec2 uHudGridSize;
   uniform vec2 uMouse;
+  uniform vec2 uMoonScreenDir;   // Projected 2D screen-space moonlight direction for 3D light-aware outlines!
   uniform float uTime;
   uniform float uCamNear;
   uniform float uCamFar;
@@ -599,9 +600,16 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
       inkShift = (sweep - 0.55) * 0.28 * uInkBleed;
     }
     float cellJitter = (hash12(rawCell) - 0.5) * 0.09;
-    // Depth-based atmospheric perspective + crisp near-side silhouette rim lift vs far-side dark micro-halo
+    // Directional light-aware & flash-reactive 3D silhouette outlines:
+    // Outward 2D silhouette normal dotted with screen-space moonlight separates lit rim vs deep shadow ink!
+    vec2 outNorm = depthEdge > 0.001 ? normalize(vec2(dGx, dGy)) : vec2(0.0, 1.0);
+    float moonRimAlign = dot(outNorm, normalize(uMoonScreenDir));
+    float coronaMag = clamp(dot(hdrCorona, vec3(0.299, 0.587, 0.114)) * 2.2, 0.0, 1.0);
+    float flashRim = clamp(coronaMag + uLightningFlash * max(0.0, outNorm.y) * 1.1, 0.0, 1.0);
     float depthWeight = mix(1.07, 0.78, smoothstep(0.24, 0.90, normDepth));
-    float rimContrast = silhouette * (isNearSide > 0.5 ? 0.16 : -0.10);
+    float litRim = max(0.0, moonRimAlign) * 0.18 + flashRim * 0.22;
+    float shadowCrease = max(0.0, -moonRimAlign) * (1.0 - flashRim * 0.85) * 0.22;
+    float rimContrast = silhouette * (isNearSide > 0.5 ? (litRim - shadowCrease) : -0.14);
     float ditheredLum = clamp(nocturnalLum * depthWeight + bayerCell * 0.26 + cellJitter + inkShift + rimContrast, 0.0, 1.0);
 
     // Glitch #5: Retinal Double-Exposure Echo (luminous silhouettes faintly echo +-2 cells inside fixed grid)
@@ -713,7 +721,18 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     vec3 farTint = vec3(0.24, 0.36, 0.52) * (0.45 + 0.55 * ditheredLum);
     rawGlyphColor = mix(rawGlyphColor, farTint, smoothstep(0.45, 0.94, normDepth) * 0.22);
     if (isDepthContour) {
-      rawGlyphColor = mix(rawGlyphColor, min(vec3(1.0), rawGlyphColor * 1.28 + vec3(0.06, 0.08, 0.09)), 0.48);
+      // Directional 3D rim tint: moonlit silver rim on lit side, deep nocturnal ink on shadow side,
+      // plus colored bounce-rim from nearby fireflies, lanterns, fire, mushrooms & lightning flashes!
+      if (flashRim > 0.08) {
+        vec3 flashCol = coronaMag > 0.05
+          ? acesFilm(hdrCorona * 3.0)
+          : vec3(0.76, 0.88, 1.0);
+        rawGlyphColor = mix(rawGlyphColor, flashCol, clamp(flashRim * 0.72, 0.0, 0.82));
+      } else if (moonRimAlign > 0.12) {
+        rawGlyphColor = mix(rawGlyphColor, min(vec3(1.0), rawGlyphColor * 1.32 + vec3(0.08, 0.10, 0.12)), moonRimAlign * 0.55);
+      } else if (moonRimAlign < -0.12) {
+        rawGlyphColor *= (1.0 - abs(moonRimAlign) * 0.45);
+      }
     }
     vec3 glyphColor = floor(clamp(rawGlyphColor + bayerCell * 0.09, 0.0, 0.999) * qSteps) / (qSteps - 1.0);
 
@@ -868,6 +887,7 @@ export function createAsciiPostMaterial(
       uWordGridSize: { value: new THREE.Vector2(128, 72) },
       uHudGridSize: { value: new THREE.Vector2(128, 72) },
       uMouse: { value: new THREE.Vector2(0.5, 0.5) },
+      uMoonScreenDir: { value: new THREE.Vector2(0.55, 0.83) },
       uTime: { value: 0 },
       uCamNear: { value: 0.15 },
       uCamFar: { value: 520.0 },
