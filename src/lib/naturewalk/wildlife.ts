@@ -307,9 +307,11 @@ export class WildlifeSystem {
   private gatorTailSegments: THREE.Mesh[] = [];
   private gatorAngle = 0;
 
-  // --- 11. BALLISTIC-LEAPING BAYOU FROGS ---
+  // --- 11. BALLISTIC-LEAPING BAYOU FROGS (Hunched Torso + Articulated Z-Folded Hind Legs) ---
   private frogs: {
-    mesh: THREE.Mesh;
+    group: THREE.Group;
+    hindLegL: THREE.Group;
+    hindLegR: THREE.Group;
     basePos: THREE.Vector3;
     targetPos: THREE.Vector3;
     leaping: boolean;
@@ -317,18 +319,25 @@ export class WildlifeSystem {
     croakTimer: number;
   }[] = [];
 
-  // --- 12. DARTING BARK & DESERT LIZARDS ---
+  // --- 12. DARTING BARK & DESERT LIZARDS (Wedge Head + 4 Splayed Legs + Long Whip Tail) ---
   private lizards: {
-    mesh: THREE.Mesh;
+    group: THREE.Group;
+    tail: THREE.Mesh;
     anchor: THREE.Vector3;
     angle: number;
     dartTimer: number;
+    phase: number;
   }[] = [];
 
-  // --- 13. WOODLAND FOX (Smooth Spline Trot) ---
+  // --- 13. WOODLAND FOX (4 Articulated 2-Joint Legs + Ears + White-Tipped Brush Tail + Trot) ---
   private foxGroup = new THREE.Group();
+  private foxHeadPivot = new THREE.Group();
+  private foxTailPivot = new THREE.Group();
+  private foxLegs: ArticulatedLeg[] = [];
   private foxCurve!: THREE.CatmullRomCurve3;
   private foxT = 0;
+  private foxPauseTimer = 5.5;
+  private foxPaused = false;
 
   // --- 14. HOVER-DART 4-WING DRAGONFLIES (Impulsive Saccadic Flight + Counter-Phase Wings) ---
   private dragonflies: {
@@ -481,7 +490,16 @@ export class WildlifeSystem {
       leftAntler,
       rightAntler,
     );
-    this.stagGroup.add(torso, this.stagNeckPivot);
+    const stagTail = new THREE.Mesh(
+      track(
+        new THREE.ConeGeometry(0.08, 0.28, 5)
+          .scale(0.8, 1.0, 0.45)
+          .rotateX(-0.55),
+      ),
+      antlerMat,
+    );
+    stagTail.position.set(0, 1.38, -0.78);
+    this.stagGroup.add(torso, stagTail, this.stagNeckPivot);
 
     // 2-Joint Articulated Legs (upper thigh + lower shin/hock)
     const upperLegGeo = track(
@@ -756,12 +774,23 @@ export class WildlifeSystem {
       ).rotateX(-Math.PI / 2),
     );
 
+    const boidBodyGeo = track(
+      new THREE.SphereGeometry(0.06, 6, 5).scale(0.7, 0.65, 2.4),
+    );
+    const boidTailGeo = track(
+      new THREE.ConeGeometry(0.075, 0.16, 4)
+        .scale(1, 0.15, 1)
+        .rotateX(-Math.PI * 0.5),
+    );
     for (let i = 0; i < 10; i++) {
       const g = new THREE.Group();
+      const body = new THREE.Mesh(boidBodyGeo, boidMat);
+      const tail = new THREE.Mesh(boidTailGeo, boidMat);
+      tail.position.set(0, 0, -0.18);
       const lw = new THREE.Mesh(boidWingGeo, boidMat);
       const rw = new THREE.Mesh(boidWingGeo, boidMat);
       rw.scale.x = -1;
-      g.add(lw, rw);
+      g.add(body, tail, lw, rw);
       this.root.add(g);
 
       const a = (i / 10) * Math.PI * 2;
@@ -800,6 +829,13 @@ export class WildlifeSystem {
     );
     const wrenWingGeo = track(boidWingGeo.clone().scale(0.45, 0.45, 0.45));
 
+    const wrenHeadGeo = track(new THREE.SphereGeometry(0.048, 6, 5));
+    const wrenBeakGeo = track(
+      new THREE.ConeGeometry(0.012, 0.08, 4).rotateX(Math.PI * 0.5),
+    );
+    const wrenTailGeo = track(
+      new THREE.ConeGeometry(0.032, 0.16, 4).scale(1, 0.25, 1).rotateX(-0.75),
+    );
     const wrenZones = [
       [0.05, 0.11, 0.18, 0.23],
       [0.78, 0.84, 0.9, 0.95],
@@ -821,10 +857,16 @@ export class WildlifeSystem {
 
       const g = new THREE.Group();
       const body = new THREE.Mesh(wrenBodyGeo, wrenMat);
+      const head = new THREE.Mesh(wrenHeadGeo, wrenMat);
+      head.position.set(0, 0.055, 0.095);
+      const beak = new THREE.Mesh(wrenBeakGeo, wrenMat);
+      beak.position.set(0, 0.055, 0.165);
+      const tail = new THREE.Mesh(wrenTailGeo, wrenMat);
+      tail.position.set(0, 0.06, -0.14);
       const lw = new THREE.Mesh(wrenWingGeo, wrenMat);
       const rw = new THREE.Mesh(wrenWingGeo, wrenMat);
       rw.scale.x = -1;
-      g.add(body, lw, rw);
+      g.add(body, head, beak, tail, lw, rw);
       g.position.copy(perches[0]);
       this.root.add(g);
 
@@ -842,11 +884,17 @@ export class WildlifeSystem {
       });
     }
 
-    // === 10. GLIDING BAYOU ALLIGATOR (Sculpted low snout + anguilliform tail + amber eye-glints) ===
+    // === 10. GLIDING BAYOU ALLIGATOR (Tapered U-snout + dorsal scutes + tucked webbed legs + tail wave) ===
     const gatorMat = track(
       new THREE.MeshStandardMaterial({
         color: 0x2b3a2c,
         roughness: 0.72,
+      }),
+    );
+    const gatorScuteMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b4d38,
+        roughness: 0.82,
       }),
     );
     const gatorEyeMat = track(new THREE.MeshBasicMaterial({ color: 0xffc864 }));
@@ -855,11 +903,38 @@ export class WildlifeSystem {
       gatorMat,
     );
     gatorHead.position.set(0, 0.04, 0.95);
+    const gatorNostril = new THREE.Mesh(
+      track(new THREE.SphereGeometry(0.08, 6, 5).scale(1.1, 0.5, 0.8)),
+      gatorScuteMat,
+    );
+    gatorNostril.position.set(0, 0.09, 1.38);
     const gatorBody = new THREE.Mesh(
       track(new THREE.SphereGeometry(0.32, 8, 6).scale(0.95, 0.38, 2.3)),
       gatorMat,
     );
     gatorBody.position.set(0, 0.02, 0);
+    // Dorsal osteoderm scute ridge along torso
+    const scuteGeo = track(new THREE.ConeGeometry(0.045, 0.11, 4));
+    for (let sc = 0; sc < 5; sc++) {
+      const sMesh = new THREE.Mesh(scuteGeo, gatorScuteMat);
+      sMesh.position.set(0, 0.15, 0.45 - sc * 0.24);
+      this.gatorGroup.add(sMesh);
+    }
+    // 4 tucked swimming legs swept cleanly along the flanks
+    const gLegGeo = track(
+      new THREE.CapsuleGeometry(0.045, 0.26, 4, 5).rotateX(Math.PI * 0.45),
+    );
+    for (const [lx, lz] of [
+      [-0.31, 0.36],
+      [0.31, 0.36],
+      [-0.3, -0.38],
+      [0.3, -0.38],
+    ]) {
+      const leg = new THREE.Mesh(gLegGeo, gatorMat);
+      leg.position.set(lx, -0.02, lz);
+      leg.rotation.y = lx < 0 ? -0.32 : 0.32;
+      this.gatorGroup.add(leg);
+    }
     const gEyeL = new THREE.Mesh(
       track(new THREE.SphereGeometry(0.032, 5, 5)),
       gatorEyeMat,
@@ -867,18 +942,22 @@ export class WildlifeSystem {
     gEyeL.position.set(-0.11, 0.13, 0.78);
     const gEyeR = gEyeL.clone();
     gEyeR.position.x = 0.11;
-    this.gatorGroup.add(gatorHead, gatorBody, gEyeL, gEyeR);
+    this.gatorGroup.add(gatorHead, gatorNostril, gatorBody, gEyeL, gEyeR);
 
     for (let s = 0; s < 5; s++) {
       const segGeo = track(
         new THREE.SphereGeometry(0.22 * (1 - s * 0.15), 6, 5).scale(
           0.8,
-          0.4,
+          0.42,
           1.8,
         ),
       );
       const seg = new THREE.Mesh(segGeo, gatorMat);
       seg.position.set(0, 0.01, -0.68 - s * 0.36);
+      const tailScute = new THREE.Mesh(scuteGeo, gatorScuteMat);
+      tailScute.scale.setScalar(1 - s * 0.14);
+      tailScute.position.set(0, 0.11 * (1 - s * 0.12), 0);
+      seg.add(tailScute);
       this.gatorGroup.add(seg);
       this.gatorTailSegments.push(seg);
     }
@@ -889,13 +968,20 @@ export class WildlifeSystem {
     );
     this.root.add(this.gatorGroup);
 
-    // === 11. BALLISTIC-LEAPING BAYOU FROGS ===
+    // === 11. BALLISTIC-LEAPING BAYOU FROGS (Hunched Torso + Gold Eyes + Articulated Z-Folded Hind Legs) ===
     const frogMat = track(
       new THREE.MeshStandardMaterial({ color: 0x4e7c44, roughness: 0.65 }),
     );
-    const frogGeo = track(
-      new THREE.SphereGeometry(0.085, 7, 6).scale(1.0, 0.65, 1.35),
+    const frogEyeMat = track(new THREE.MeshBasicMaterial({ color: 0xffe068 }));
+    const frogBodyGeo = track(
+      new THREE.SphereGeometry(0.082, 7, 6).scale(1.0, 0.68, 1.32),
     );
+    const frogEyeGeo = track(new THREE.SphereGeometry(0.02, 5, 5));
+    const frogThighGeo = track(
+      new THREE.CapsuleGeometry(0.022, 0.085, 3, 5).rotateX(Math.PI * 0.5),
+    );
+    frogThighGeo.translate(0, 0, -0.045);
+    const frogArmGeo = track(new THREE.CylinderGeometry(0.01, 0.008, 0.08, 4));
     for (let f = 0; f < 4; f++) {
       const a = (f / 4) * Math.PI * 2 + 0.4;
       const fx = pondCenter.x + Math.cos(a) * (7.2 + this.rng() * 3.5);
@@ -904,11 +990,32 @@ export class WildlifeSystem {
         pondCenter.y + 0.05,
         pathData.getTerrainHeight(fx, fz) + 0.06,
       );
-      const mesh = new THREE.Mesh(frogGeo, frogMat);
-      mesh.position.set(fx, fy, fz);
-      this.root.add(mesh);
+      const fg = new THREE.Group();
+      const body = new THREE.Mesh(frogBodyGeo, frogMat);
+      body.rotation.x = -0.22;
+      const eyeL = new THREE.Mesh(frogEyeGeo, frogEyeMat);
+      eyeL.position.set(-0.042, 0.058, 0.065);
+      const eyeR = new THREE.Mesh(frogEyeGeo, frogEyeMat);
+      eyeR.position.set(0.042, 0.058, 0.065);
+      const armL = new THREE.Mesh(frogArmGeo, frogMat);
+      armL.position.set(-0.055, -0.02, 0.065);
+      armL.rotation.z = 0.25;
+      const armR = new THREE.Mesh(frogArmGeo, frogMat);
+      armR.position.set(0.055, -0.02, 0.065);
+      armR.rotation.z = -0.25;
+      const hindLegL = new THREE.Group();
+      hindLegL.position.set(-0.065, -0.015, -0.045);
+      hindLegL.add(new THREE.Mesh(frogThighGeo, frogMat));
+      const hindLegR = new THREE.Group();
+      hindLegR.position.set(0.065, -0.015, -0.045);
+      hindLegR.add(new THREE.Mesh(frogThighGeo, frogMat));
+      fg.add(body, eyeL, eyeR, armL, armR, hindLegL, hindLegR);
+      fg.position.set(fx, fy, fz);
+      this.root.add(fg);
       this.frogs.push({
-        mesh,
+        group: fg,
+        hindLegL,
+        hindLegR,
         basePos: new THREE.Vector3(fx, fy, fz),
         targetPos: new THREE.Vector3(fx, fy, fz),
         leaping: false,
@@ -917,12 +1024,22 @@ export class WildlifeSystem {
       });
     }
 
-    // === 12. DARTING BARK & DESERT LIZARDS ===
+    // === 12. DARTING BARK & DESERT LIZARDS (Wedge Head + 4 Splayed Legs + Long Whip Tail) ===
     const lizMat = track(
       new THREE.MeshStandardMaterial({ color: 0x728a4e, roughness: 0.78 }),
     );
-    const lizGeo = track(
-      new THREE.CapsuleGeometry(0.028, 0.24, 4, 6).rotateX(Math.PI * 0.5),
+    const lizTorsoGeo = track(
+      new THREE.CapsuleGeometry(0.026, 0.2, 4, 6).rotateX(Math.PI * 0.5),
+    );
+    const lizHeadGeo = track(
+      new THREE.ConeGeometry(0.032, 0.09, 5).rotateX(Math.PI * 0.5),
+    );
+    const lizTailGeo = track(
+      new THREE.ConeGeometry(0.02, 0.34, 5).rotateX(-Math.PI * 0.5),
+    );
+    lizTailGeo.translate(0, 0, -0.17);
+    const lizLegGeo = track(
+      new THREE.CylinderGeometry(0.008, 0.006, 0.085, 4).rotateZ(Math.PI * 0.4),
     );
     const lizSlots = [0.54, 0.58, 0.66, 0.71]; // Bayou & Starlit Dunes
     for (const t of lizSlots) {
@@ -930,38 +1047,105 @@ export class WildlifeSystem {
       const lx = pt.x + (this.rng() - 0.5) * 6;
       const lz = pt.z + (this.rng() - 0.5) * 6;
       const ly = pathData.getTerrainHeight(lx, lz) + 0.06;
-      const mesh = new THREE.Mesh(lizGeo, lizMat);
-      mesh.position.set(lx, ly, lz);
-      this.root.add(mesh);
+      const lg = new THREE.Group();
+      const torsoL = new THREE.Mesh(lizTorsoGeo, lizMat);
+      const headL = new THREE.Mesh(lizHeadGeo, lizMat);
+      headL.position.set(0, 0.008, 0.15);
+      const tailL = new THREE.Mesh(lizTailGeo, lizMat);
+      tailL.position.set(0, 0, -0.1);
+      for (const [slx, slz] of [
+        [-0.045, 0.07],
+        [0.045, 0.07],
+        [-0.045, -0.07],
+        [0.045, -0.07],
+      ]) {
+        const leg = new THREE.Mesh(lizLegGeo, lizMat);
+        leg.position.set(slx, -0.015, slz);
+        leg.rotation.y = slx < 0 ? 0.3 : -0.3;
+        lg.add(leg);
+      }
+      lg.add(torsoL, headL, tailL);
+      lg.position.set(lx, ly, lz);
+      this.root.add(lg);
       this.lizards.push({
-        mesh,
+        group: lg,
+        tail: tailL,
         anchor: new THREE.Vector3(lx, ly, lz),
         angle: this.rng() * Math.PI * 2,
         dartTimer: 1 + this.rng() * 3,
+        phase: this.rng() * Math.PI * 2,
       });
     }
 
-    // === 13. WOODLAND FOX (Sculpted low silhouette + curved brush tail in Pines) ===
+    // === 13. WOODLAND FOX (4 Articulated 2-Joint Legs + Alert Ears + White-Tipped Brush Tail!) ===
     const foxMat = track(
       new THREE.MeshStandardMaterial({ color: 0xb85e32, roughness: 0.85 }),
     );
+    const foxDarkMat = track(
+      new THREE.MeshStandardMaterial({ color: 0x261e1a, roughness: 0.88 }),
+    );
+    const foxTipMat = track(
+      new THREE.MeshStandardMaterial({ color: 0xf2ece2, roughness: 0.82 }),
+    );
     const foxBody = new THREE.Mesh(
-      track(new THREE.SphereGeometry(0.22, 8, 6).scale(0.8, 0.75, 2.0)),
+      track(new THREE.SphereGeometry(0.2, 8, 6).scale(0.76, 0.72, 2.05)),
       foxMat,
     );
     foxBody.position.set(0, 0.48, 0);
+
+    // Head pivot with muzzle + triangular alert ears
+    this.foxHeadPivot.position.set(0, 0.56, 0.38);
     const foxHead = new THREE.Mesh(
-      track(new THREE.ConeGeometry(0.14, 0.34, 7).rotateX(Math.PI * 0.5)),
+      track(new THREE.ConeGeometry(0.13, 0.34, 7).rotateX(Math.PI * 0.5)),
       foxMat,
     );
-    foxHead.position.set(0, 0.58, 0.48);
-    const foxTail = new THREE.Mesh(
-      track(new THREE.SphereGeometry(0.12, 7, 6).scale(0.75, 0.75, 2.4)),
+    foxHead.position.set(0, 0.02, 0.12);
+    const foxEarGeo = track(new THREE.ConeGeometry(0.042, 0.15, 5));
+    const foxEarL = new THREE.Mesh(foxEarGeo, foxDarkMat);
+    foxEarL.position.set(-0.075, 0.12, 0.02);
+    foxEarL.rotation.z = 0.18;
+    const foxEarR = new THREE.Mesh(foxEarGeo, foxDarkMat);
+    foxEarR.position.set(0.075, 0.12, 0.02);
+    foxEarR.rotation.z = -0.18;
+    this.foxHeadPivot.add(foxHead, foxEarL, foxEarR);
+
+    // Pivoting bushy white-tipped brush tail
+    this.foxTailPivot.position.set(0, 0.48, -0.36);
+    const foxTailBase = new THREE.Mesh(
+      track(new THREE.SphereGeometry(0.11, 7, 6).scale(0.72, 0.72, 2.2)),
       foxMat,
     );
-    foxTail.position.set(0, 0.46, -0.56);
-    foxTail.rotation.x = 0.2;
-    this.foxGroup.add(foxBody, foxHead, foxTail);
+    foxTailBase.position.set(0, -0.04, -0.24);
+    foxTailBase.rotation.x = 0.18;
+    const foxTailTip = new THREE.Mesh(
+      track(new THREE.ConeGeometry(0.075, 0.24, 6).rotateX(-Math.PI * 0.5)),
+      foxTipMat,
+    );
+    foxTailTip.position.set(0, -0.08, -0.5);
+    this.foxTailPivot.add(foxTailBase, foxTailTip);
+
+    // 4 Articulated 2-Joint Fox Legs (russet upper thigh + dark charcoal lower sock)
+    const fUpGeo = track(new THREE.CylinderGeometry(0.036, 0.052, 0.26, 6));
+    fUpGeo.translate(0, -0.13, 0);
+    const fLowGeo = track(new THREE.CylinderGeometry(0.022, 0.032, 0.26, 5));
+    fLowGeo.translate(0, -0.13, 0);
+    const foxSockets: [number, number, number][] = [
+      [-0.12, 0.44, 0.26],
+      [0.12, 0.44, 0.26],
+      [-0.12, 0.44, -0.26],
+      [0.12, 0.44, -0.26],
+    ];
+    for (const [fx, fy, fz] of foxSockets) {
+      const upperPivot = new THREE.Group();
+      upperPivot.position.set(fx, fy, fz);
+      const lowerPivot = new THREE.Group();
+      lowerPivot.position.set(0, -0.24, 0);
+      lowerPivot.add(new THREE.Mesh(fLowGeo, foxDarkMat));
+      upperPivot.add(new THREE.Mesh(fUpGeo, foxMat), lowerPivot);
+      this.foxGroup.add(upperPivot);
+      this.foxLegs.push({ upperPivot, lowerPivot });
+    }
+    this.foxGroup.add(foxBody, this.foxHeadPivot, this.foxTailPivot);
     const fAnchor = pathData.curve.getPointAt(0.06);
     this.foxCurve = new THREE.CatmullRomCurve3(
       [
@@ -1032,7 +1216,7 @@ export class WildlifeSystem {
       });
     }
 
-    // === 15. SOARING NIGHT HERON / SEABIRD (Moonlit Cove & Bayou) ===
+    // === 15. SOARING NIGHT HERON (Tucked S-Neck + Dagger Bill + Bowed Airfoil Wings + Trailing Legs) ===
     this.heronCenter
       .copy(coveCenter ?? pondCenter)
       .add(new THREE.Vector3(0, 9.5, 0));
@@ -1043,18 +1227,65 @@ export class WildlifeSystem {
         side: THREE.DoubleSide,
       }),
     );
+    const heronBillMat = track(
+      new THREE.MeshStandardMaterial({ color: 0xd8b256, roughness: 0.65 }),
+    );
     const hBody = new THREE.Mesh(
-      track(new THREE.SphereGeometry(0.22, 8, 6).scale(0.65, 0.6, 2.5)),
+      track(new THREE.SphereGeometry(0.22, 8, 6).scale(0.65, 0.6, 2.4)),
       heronMat,
     );
-    const hWingGeo = track(
-      new THREE.PlaneGeometry(1.5, 0.36, 4, 1).rotateX(-Math.PI / 2),
+    // Signature tucked S-curved heron neck + dagger beak
+    const hNeckCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.04, 0.42),
+      new THREE.Vector3(0, -0.06, 0.62),
+      new THREE.Vector3(0, 0.14, 0.72),
+    ]);
+    const hNeck = new THREE.Mesh(
+      track(new THREE.TubeGeometry(hNeckCurve, 6, 0.055, 5, false)),
+      heronMat,
     );
-    hWingGeo.translate(0.75, 0, 0);
+    const hBill = new THREE.Mesh(
+      track(new THREE.ConeGeometry(0.025, 0.36, 5).rotateX(Math.PI * 0.5)),
+      heronBillMat,
+    );
+    hBill.position.set(0, 0.14, 0.92);
+    // Long trailing stick legs extending behind tail
+    const hLegGeo = track(
+      new THREE.CylinderGeometry(0.012, 0.01, 0.95, 4).rotateX(Math.PI * 0.5),
+    );
+    const hLegL = new THREE.Mesh(hLegGeo, heronBillMat);
+    hLegL.position.set(-0.06, -0.04, -0.92);
+    const hLegR = new THREE.Mesh(hLegGeo, heronBillMat);
+    hLegR.position.set(0.06, -0.04, -0.92);
+    // Cambered bowed heron wings
+    const hWingGeo = track(new THREE.PlaneGeometry(1.65, 0.42, 8, 2));
+    hWingGeo.rotateX(-Math.PI / 2);
+    hWingGeo.translate(0.825, 0, 0);
+    const hwPos = hWingGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < hwPos.count; i++) {
+      const u = hwPos.getX(i) / 1.65;
+      const bow = Math.sin(u * Math.PI) * 0.24 - u * u * 0.18;
+      const sweep = u * u * 0.28;
+      hwPos.setXYZ(
+        i,
+        hwPos.getX(i),
+        bow,
+        hwPos.getZ(i) * (1 - u * 0.48) - sweep,
+      );
+    }
+    hWingGeo.computeVertexNormals();
     this.heronLeftWing = new THREE.Mesh(hWingGeo, heronMat);
     this.heronRightWing = new THREE.Mesh(hWingGeo, heronMat);
     this.heronRightWing.scale.x = -1;
-    this.heronGroup.add(hBody, this.heronLeftWing, this.heronRightWing);
+    this.heronGroup.add(
+      hBody,
+      hNeck,
+      hBill,
+      hLegL,
+      hLegR,
+      this.heronLeftWing,
+      this.heronRightWing,
+    );
     this.root.add(this.heronGroup);
 
     // === 16. ECHOLOCATING CAVE BATS (Echoing Cavern) ===
@@ -1561,7 +1792,19 @@ export class WildlifeSystem {
       b.pos.addScaledVector(b.vel, delta);
       b.group.position.copy(b.pos);
       b.group.rotation.y = Math.atan2(b.vel.x, b.vel.z);
-      const flap = Math.sin(elapsed * 11 + b.phase) * 0.65;
+      // Bank smoothly into lateral steering curvature + alternate flap & glide arcs
+      const steerBank = THREE.MathUtils.clamp(
+        (sepX + cohX) * 0.14,
+        -0.65,
+        0.65,
+      );
+      b.group.rotation.z = THREE.MathUtils.lerp(
+        b.group.rotation.z,
+        steerBank,
+        1 - Math.exp(-delta * 6),
+      );
+      const glideMod = Math.sin(elapsed * 0.9 + b.phase) > -0.25 ? 1.0 : 0.15;
+      const flap = Math.sin(elapsed * 11 + b.phase) * 0.65 * glideMod;
       b.leftWing.rotation.z = flap;
       b.rightWing.rotation.z = -flap;
     }
@@ -1604,7 +1847,9 @@ export class WildlifeSystem {
           w.endPos.z - w.startPos.z,
         );
         w.group.position.set(wx, wy, wz);
-        const flap = Math.sin(elapsed * 26) * 0.85;
+        // Tuck wings briefly on ballistic flap-bound crests!
+        const boundTuck = Math.sin(u * Math.PI * 3) > 0.65;
+        const flap = boundTuck ? -0.55 : Math.sin(elapsed * 26) * 0.85;
         w.leftWing.rotation.z = flap;
         w.rightWing.rotation.z = -flap;
 
@@ -1630,12 +1875,12 @@ export class WildlifeSystem {
         Math.sin(s * 0.75 - elapsed * 2.6) * (0.06 + s * 0.045);
     }
 
-    // === 11. BALLISTIC-LEAPING BAYOU FROGS ===
+    // === 11. BALLISTIC-LEAPING BAYOU FROGS (Z-Folded Hind Legs Extend Straight in Mid-Air!) ===
     for (const f of this.frogs) {
       f.croakTimer -= delta;
       if (f.croakTimer <= 0) {
         if (
-          f.mesh.position.distanceToSquared(cameraPos) < 34 * 34 &&
+          f.group.position.distanceToSquared(cameraPos) < 34 * 34 &&
           onFrogCroak
         ) {
           onFrogCroak();
@@ -1643,18 +1888,21 @@ export class WildlifeSystem {
         f.croakTimer = 6 + this.rng() * 9;
       }
       if (!f.leaping) {
-        // Subtle throat-breathing pulse
-        f.mesh.scale.y = 1 + Math.sin(elapsed * 4.2) * 0.08;
-        if (f.mesh.position.distanceToSquared(cameraPos) < 9.5 * 9.5) {
+        // Subtle throat-breathing pulse + Z-folded crouching hind legs
+        f.group.scale.y = 1 + Math.sin(elapsed * 4.2) * 0.08;
+        f.hindLegL.rotation.x = 0.55;
+        f.hindLegR.rotation.x = 0.55;
+        f.group.rotation.x = 0;
+        if (f.group.position.distanceToSquared(cameraPos) < 9.5 * 9.5) {
           f.leaping = true;
           f.leapT = 0;
           const ang = Math.atan2(
-            f.mesh.position.z - cameraPos.z,
-            f.mesh.position.x - cameraPos.x,
+            f.group.position.z - cameraPos.z,
+            f.group.position.x - cameraPos.x,
           );
-          const nx = f.mesh.position.x + Math.cos(ang) * 2.2;
-          const nz = f.mesh.position.z + Math.sin(ang) * 2.2;
-          f.basePos.copy(f.mesh.position);
+          const nx = f.group.position.x + Math.cos(ang) * 2.2;
+          const nz = f.group.position.z + Math.sin(ang) * 2.2;
+          f.basePos.copy(f.group.position);
           f.targetPos.set(
             nx,
             Math.max(
@@ -1663,34 +1911,44 @@ export class WildlifeSystem {
             ),
             nz,
           );
+          f.group.rotation.y = Math.atan2(
+            f.targetPos.x - f.basePos.x,
+            f.targetPos.z - f.basePos.z,
+          );
         }
       } else {
         f.leapT += delta * 1.9;
         const u = Math.min(1, f.leapT);
         const arc = 4 * u * (1 - u) * 0.85;
-        f.mesh.position.set(
+        f.group.scale.y = 1;
+        f.group.position.set(
           THREE.MathUtils.lerp(f.basePos.x, f.targetPos.x, u),
           THREE.MathUtils.lerp(f.basePos.y, f.targetPos.y, u) + arc,
           THREE.MathUtils.lerp(f.basePos.z, f.targetPos.z, u),
         );
+        // Pitch along ballistic arc & snap hind legs straight behind!
+        f.group.rotation.x = -(0.5 - u) * 0.9;
+        const ext = Math.sin(u * Math.PI);
+        f.hindLegL.rotation.x = THREE.MathUtils.lerp(0.55, -0.35, ext);
+        f.hindLegR.rotation.x = THREE.MathUtils.lerp(0.55, -0.35, ext);
         if (u >= 1) {
           f.leaping = false;
           if (
             onFrogSplash &&
-            f.mesh.position.y <= this.pondCenter.y + 0.16 &&
-            f.mesh.position.distanceToSquared(cameraPos) < 36 * 36
+            f.group.position.y <= this.pondCenter.y + 0.16 &&
+            f.group.position.distanceToSquared(cameraPos) < 36 * 36
           ) {
             onFrogSplash(
-              f.mesh.position.x,
+              f.group.position.x,
               this.pondCenter.y,
-              f.mesh.position.z,
+              f.group.position.z,
             );
           }
         }
       }
     }
 
-    // === 12. DARTING BARK & DESERT LIZARDS ===
+    // === 12. DARTING BARK & DESERT LIZARDS (Lateral S-Wave Scurry + Freeze-Bask Head Bob) ===
     for (const l of this.lizards) {
       l.dartTimer -= delta;
       if (l.dartTimer <= 0) {
@@ -1699,33 +1957,68 @@ export class WildlifeSystem {
       }
       const lx = l.anchor.x + Math.cos(l.angle) * 0.85;
       const lz = l.anchor.z + Math.sin(l.angle) * 0.85;
-      l.mesh.position.x = THREE.MathUtils.lerp(
-        l.mesh.position.x,
+      const dx = lx - l.group.position.x;
+      const dz = lz - l.group.position.z;
+      const moving = dx * dx + dz * dz > 0.006;
+      l.group.position.x = THREE.MathUtils.lerp(
+        l.group.position.x,
         lx,
-        1 - Math.exp(-delta * 6),
+        1 - Math.exp(-delta * 7),
       );
-      l.mesh.position.z = THREE.MathUtils.lerp(
-        l.mesh.position.z,
+      l.group.position.z = THREE.MathUtils.lerp(
+        l.group.position.z,
         lz,
-        1 - Math.exp(-delta * 6),
+        1 - Math.exp(-delta * 7),
       );
-      l.mesh.position.y =
-        this.pathData.getTerrainHeight(l.mesh.position.x, l.mesh.position.z) +
-        0.05;
-      l.mesh.rotation.y = l.angle;
+      const bob =
+        !moving && Math.sin(elapsed * 0.9 + l.phase) > 0.72
+          ? Math.abs(Math.sin(elapsed * 10 + l.phase)) * 0.025
+          : 0;
+      l.group.position.y =
+        this.pathData.getTerrainHeight(l.group.position.x, l.group.position.z) +
+        0.05 +
+        bob;
+      l.group.rotation.y =
+        l.angle + (moving ? Math.sin(elapsed * 26 + l.phase) * 0.14 : 0);
+      l.tail.rotation.y = moving
+        ? Math.sin(elapsed * 26 + l.phase - 1.2) * 0.48
+        : Math.sin(elapsed * 1.6 + l.phase) * 0.08;
     }
 
-    // === 13. WOODLAND FOX ===
-    this.foxT = (this.foxT + delta * 0.045) % 1;
+    // === 13. WOODLAND FOX (2-Beat Diagonal Trot + Stop-Listen Head Cock + Brush Tail Sway) ===
+    this.foxPauseTimer -= delta;
+    if (this.foxPauseTimer <= 0) {
+      this.foxPaused = !this.foxPaused;
+      this.foxPauseTimer = this.foxPaused
+        ? 2.2 + this.rng() * 2.0
+        : 5.5 + this.rng() * 4.5;
+    }
+    if (!this.foxPaused) {
+      this.foxT = (this.foxT + delta * 0.045) % 1;
+    }
     const fp = this.foxCurve.getPointAt(this.foxT);
     const ft = this.foxCurve.getTangentAt(this.foxT);
     const fy = this.pathData.getTerrainHeight(fp.x, fp.z);
-    this.foxGroup.position.set(
-      fp.x,
-      fy + Math.abs(Math.sin(elapsed * 7.5)) * 0.08,
-      fp.z,
-    );
+    const trotPhase = elapsed * 8.2;
+    const bounce = this.foxPaused ? 0 : Math.abs(Math.sin(trotPhase)) * 0.065;
+    this.foxGroup.position.set(fp.x, fy + bounce, fp.z);
     this.foxGroup.rotation.y = Math.atan2(ft.x, ft.z);
+    // 2-beat diagonal trot: FL+BR in phase, FR+BL out of phase
+    const foxPhases = [0, Math.PI, Math.PI, 0];
+    for (let li = 0; li < this.foxLegs.length; li++) {
+      const swing = this.foxPaused ? 0 : Math.sin(trotPhase + foxPhases[li]);
+      const bend = this.foxPaused
+        ? 0
+        : Math.max(0, Math.cos(trotPhase + foxPhases[li])) * 0.55;
+      this.foxLegs[li].upperPivot.rotation.x = swing * 0.52;
+      this.foxLegs[li].lowerPivot.rotation.x = -bend;
+    }
+    this.foxHeadPivot.rotation.z = this.foxPaused
+      ? Math.sin(elapsed * 2.4) * 0.22
+      : 0;
+    this.foxTailPivot.rotation.y = this.foxPaused
+      ? Math.sin(elapsed * 1.6) * 0.14
+      : Math.sin(trotPhase - 0.8) * 0.24;
 
     // === 14. SCULPTED 4-WING HOVER-DART DRAGONFLIES (Saccadic Flight + Counter-Phase Wings) ===
     for (const df of this.dragonflies) {
@@ -1753,27 +2046,33 @@ export class WildlifeSystem {
         Math.sin(elapsed * 34 + df.phase + Math.PI * 0.5) * 0.42;
     }
 
-    // === 15. SOARING NIGHT HERON / SEABIRD ===
-    this.heronAngle += delta * 0.22;
+    // === 15. SOARING NIGHT HERON (Slow Bowed Wingbeats ~1.6Hz + Lazy Coastal Glides) ===
+    this.heronAngle += delta * 0.2;
     const hx = this.heronCenter.x + Math.cos(this.heronAngle) * 14;
     const hz = this.heronCenter.z + Math.sin(this.heronAngle) * 12;
     const hy = this.heronCenter.y + Math.sin(this.heronAngle * 2.0) * 1.8;
     this.heronGroup.position.set(hx, hy, hz);
     this.heronGroup.rotation.y = -this.heronAngle;
-    const hFlap = Math.sin(elapsed * 3.8) * 0.42;
+    this.heronGroup.rotation.z = Math.cos(this.heronAngle * 2.0) * 0.22;
+    const hGlideGate = Math.sin(elapsed * 0.55) > -0.2 ? 1.0 : 0.12;
+    const hFlap = Math.sin(elapsed * 3.1) * 0.44 * hGlideGate;
     this.heronLeftWing.rotation.z = hFlap;
     this.heronRightWing.rotation.z = -hFlap;
 
-    // === 16. ECHOLOCATING CAVE BATS ===
+    // === 16. ECHOLOCATING CAVE BATS (Erratic Jinking Insect-Pursuit Flight) ===
     for (let i = 0; i < this.bats.length; i++) {
       const b = this.bats[i];
-      const t = elapsed * 2.1 + b.phase;
-      const bx = b.anchor.x + Math.sin(t) * 4.2 + Math.cos(t * 2.3) * 1.1;
-      const by = b.anchor.y + Math.sin(t * 1.7) * 0.9;
+      const t = elapsed * 2.2 + b.phase;
+      const jink = Math.sin(t * 4.7) * Math.max(0, Math.sin(t * 1.9)) * 0.85;
+      const bx =
+        b.anchor.x + Math.sin(t) * 4.2 + Math.cos(t * 2.3) * 1.1 + jink;
+      const by =
+        b.anchor.y + Math.sin(t * 1.7) * 0.9 + Math.cos(t * 3.9) * 0.35;
       const bz = b.anchor.z + Math.cos(t * 0.85) * 5.0;
       b.group.position.set(bx, by, bz);
       b.group.rotation.y = Math.atan2(Math.cos(t), -Math.sin(t * 0.85));
-      const flap = Math.sin(elapsed * 22 + b.phase) * 0.9;
+      b.group.rotation.z = jink * 0.65;
+      const flap = Math.sin(elapsed * 24 + b.phase) * 0.92;
       b.leftWing.rotation.z = flap;
       b.rightWing.rotation.z = -flap;
     }

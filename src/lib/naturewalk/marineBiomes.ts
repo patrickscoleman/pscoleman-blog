@@ -435,7 +435,9 @@ export function createMarineWildlifeSystem(
   const group = new THREE.Group();
   const disposables: { dispose: () => void }[] = [];
 
-  // Sculpted Anatomical Lathe Humpback Whale (smooth cetacean torso + scalloped pectorals + crescent fluke)
+  const marineUniforms = { uTime: { value: 0 } };
+
+  // Sculpted Anatomical Lathe Humpback Whale + GPU dorsoventral fluke undulation!
   const whaleParts: THREE.BufferGeometry[] = [];
   const whaleProfile = [
     new THREE.Vector2(0.05, -4.6), // tail peduncle tip
@@ -470,12 +472,26 @@ export function createMarineWildlifeSystem(
     color: 0x3b5874,
     roughness: 0.48,
   });
+  whaleMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uMarineTime = marineUniforms.uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform float uMarineTime;',
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+         float tailFrac = clamp(-position.z / 4.6, 0.0, 1.0);
+         transformed.y += tailFrac * tailFrac * 0.58 * sin(position.z * 0.85 - uMarineTime * 3.6);`,
+      );
+  };
   disposables.push(whaleGeo, whaleMat);
   const whale = new THREE.Mesh(whaleGeo, whaleMat);
   whale.position.set(oceanCenter.x + 14, oceanCenter.y - 6, oceanCenter.z - 12);
   group.add(whale);
 
-  // Sculpted Fusiform Lathe Dolphins (curved rostrum beak + swept dorsal fin + fluke)
+  // Sculpted Fusiform Lathe Dolphins (rostrum + dorsal fin + swept pectorals + crescent flukes + tail beat)
   const dProfile = [
     new THREE.Vector2(0.03, -1.25),
     new THREE.Vector2(0.14, -0.7),
@@ -489,11 +505,40 @@ export function createMarineWildlifeSystem(
   const dDorsal = new THREE.ConeGeometry(0.16, 0.42, 4);
   dDorsal.rotateX(-0.45);
   dDorsal.translate(0, 0.34, -0.05);
-  const dolphinGeo = mergeSimple([dBody, dDorsal]);
+  const dParts: THREE.BufferGeometry[] = [dBody, dDorsal];
+  for (const side of [-1, 1]) {
+    const dPec = new THREE.ConeGeometry(0.11, 0.52, 4);
+    dPec.scale(0.25, 1.0, 0.8);
+    dPec.rotateZ(side * 1.15);
+    dPec.rotateY(side * -0.35);
+    dPec.translate(side * 0.34, -0.1, 0.25);
+    dParts.push(dPec);
+    const dFluke = new THREE.ConeGeometry(0.14, 0.56, 4);
+    dFluke.scale(0.22, 1.0, 0.75);
+    dFluke.rotateZ(side * 1.48);
+    dFluke.rotateY(side * -0.32);
+    dFluke.translate(side * 0.26, 0.02, -1.22);
+    dParts.push(dFluke);
+  }
+  const dolphinGeo = mergeSimple(dParts);
   const dolphinMat = new THREE.MeshStandardMaterial({
     color: 0x628eb0,
     roughness: 0.42,
   });
+  dolphinMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uMarineTime = marineUniforms.uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform float uMarineTime;',
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+         float dTail = clamp(-position.z / 1.25, 0.0, 1.0);
+         transformed.y += dTail * dTail * 0.16 * sin(position.z * 2.2 - uMarineTime * 7.5);`,
+      );
+  };
   disposables.push(dolphinGeo, dolphinMat);
   const dolphins: THREE.Mesh[] = [];
   for (let i = 0; i < 4; i++) {
@@ -502,7 +547,7 @@ export function createMarineWildlifeSystem(
     dolphins.push(d);
   }
 
-  // NACA-Cambered Gull-Wing Albatross & Seagulls
+  // Articulated NACA-Cambered Dynamic-Soaring Albatross & Seagulls (separate wings + fanned tail)
   const aBody = new THREE.LatheGeometry(
     [
       new THREE.Vector2(0.02, -0.65),
@@ -513,6 +558,12 @@ export function createMarineWildlifeSystem(
     8,
   );
   aBody.rotateX(Math.PI * 0.5);
+  const aTail = new THREE.ConeGeometry(0.24, 0.42, 4);
+  aTail.scale(1.0, 1.0, 0.12);
+  aTail.rotateX(-Math.PI * 0.5);
+  aTail.translate(0, 0.02, -0.74);
+  const aBodyGeo = mergeSimple([aBody, aTail]);
+
   const buildAirfoilWing = (side: 1 | -1) => {
     const w = new THREE.PlaneGeometry(2.1, 0.36, 8, 2);
     w.rotateX(-Math.PI * 0.5);
@@ -520,12 +571,12 @@ export function createMarineWildlifeSystem(
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i); // -1.05..+1.05
       const spanFrac = (x + 1.05) / 2.1; // 0..1 from root to tip
-      const taper = 1.0 - spanFrac * 0.62;
-      const dihedral = Math.sin(spanFrac * Math.PI) * 0.24 - spanFrac * 0.1;
-      const sweep = spanFrac * spanFrac * 0.35;
+      const taper = 1.0 - spanFrac * 0.64;
+      const dihedral = Math.sin(spanFrac * Math.PI) * 0.24 - spanFrac * 0.12;
+      const sweep = spanFrac * spanFrac * 0.38;
       p.setXYZ(
         i,
-        side * (0.1 + spanFrac * 2.05),
+        side * (0.08 + spanFrac * 2.05),
         dihedral,
         p.getZ(i) * taper - sweep,
       );
@@ -533,41 +584,54 @@ export function createMarineWildlifeSystem(
     w.computeVertexNormals();
     return w;
   };
-  const birdGeo = mergeSimple([
-    aBody,
-    buildAirfoilWing(1),
-    buildAirfoilWing(-1),
-  ]);
+  const aLeftWingGeo = buildAirfoilWing(1);
+  const aRightWingGeo = buildAirfoilWing(-1);
   const birdMat = new THREE.MeshStandardMaterial({
     color: 0xeaf4fa,
     roughness: 0.68,
     side: THREE.DoubleSide,
   });
-  disposables.push(birdGeo, birdMat);
-  const seabirds: THREE.Mesh[] = [];
+  disposables.push(aBodyGeo, aLeftWingGeo, aRightWingGeo, birdMat);
+  const seabirds: {
+    group: THREE.Group;
+    leftWing: THREE.Mesh;
+    rightWing: THREE.Mesh;
+  }[] = [];
   for (let i = 0; i < 5; i++) {
-    const b = new THREE.Mesh(birdGeo, birdMat);
-    group.add(b);
-    seabirds.push(b);
+    const bg = new THREE.Group();
+    const body = new THREE.Mesh(aBodyGeo, birdMat);
+    const lw = new THREE.Mesh(aLeftWingGeo, birdMat);
+    const rw = new THREE.Mesh(aRightWingGeo, birdMat);
+    bg.add(body, lw, rw);
+    group.add(bg);
+    seabirds.push({ group: bg, leftWing: lw, rightWing: rw });
   }
 
-  // 8 Pulsating Bioluminescent Moon Jellyfish in Coral Lagoon
+  // 8 Pulsating Bioluminescent Moon Jellyfish (bell margin pulse + 8 sinuous GPU-wave trailing tentacles!)
   const jParts: THREE.BufferGeometry[] = [];
   const jBell = new THREE.SphereGeometry(
     0.55,
-    10,
+    12,
     8,
     0,
     Math.PI * 2,
     0,
-    Math.PI * 0.56,
+    Math.PI * 0.58,
   );
-  jBell.scale(1.0, 0.68, 1.0);
+  jBell.scale(1.0, 0.66, 1.0);
   jParts.push(jBell);
-  for (let t = 0; t < 4; t++) {
-    const a = (t / 4) * Math.PI * 2;
-    const tent = new THREE.CylinderGeometry(0.015, 0.008, 1.3, 4);
-    tent.translate(Math.cos(a) * 0.24, -0.65, Math.sin(a) * 0.24);
+  for (let t = 0; t < 8; t++) {
+    const a = (t / 8) * Math.PI * 2;
+    const rOff = t % 2 === 0 ? 0.14 : 0.34;
+    const len = t % 2 === 0 ? 1.45 : 1.15;
+    const tent = new THREE.CylinderGeometry(
+      t % 2 === 0 ? 0.022 : 0.011,
+      0.005,
+      len,
+      4,
+      8,
+    );
+    tent.translate(Math.cos(a) * rOff, -len * 0.5 + 0.04, Math.sin(a) * rOff);
     jParts.push(tent);
   }
   const jellyGeo = mergeSimple(jParts);
@@ -578,6 +642,29 @@ export function createMarineWildlifeSystem(
     transparent: true,
     opacity: 0.82,
   });
+  jellyMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uMarineTime = marineUniforms.uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform float uMarineTime;',
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+         if (position.y < 0.05) {
+           float depth = max(0.0, -position.y);
+           float phase = depth * 3.8 - uMarineTime * 3.2;
+           transformed.x += sin(phase + position.z * 4.0) * depth * 0.16;
+           transformed.z += cos(phase + position.x * 4.0) * depth * 0.16;
+         } else {
+           float rim = clamp(1.0 - position.y * 2.2, 0.0, 1.0);
+           float pulse = 1.0 + rim * 0.16 * sin(uMarineTime * 2.4);
+           transformed.x *= pulse;
+           transformed.z *= pulse;
+         }`,
+      );
+  };
   disposables.push(jellyGeo, jellyMat);
   const jellies: THREE.Mesh[] = [];
   for (let i = 0; i < 8; i++) {
@@ -593,18 +680,30 @@ export function createMarineWildlifeSystem(
     jellies.push(j);
   }
 
-  // Parametric Batoid Manta Ray with Real-Time Sinusoidal Pectoral Wing Undulation Shader!
-  const mantaGeo = new THREE.PlaneGeometry(3.8, 2.8, 18, 10);
-  mantaGeo.rotateX(-Math.PI * 0.5);
-  const mp = mantaGeo.attributes.position as THREE.BufferAttribute;
+  // Parametric Batoid Manta Ray (+ cephalic horn lobes + whip tail + sinusoidal pectoral wave shader!)
+  const mantaBase = new THREE.PlaneGeometry(3.8, 2.8, 18, 10);
+  mantaBase.rotateX(-Math.PI * 0.5);
+  const mp = mantaBase.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < mp.count; i++) {
     const x = mp.getX(i); // -1.9..+1.9
     const z = mp.getZ(i); // -1.4..+1.4
-    // Diamond batoid wing silhouette
     const wingSpanAtZ = Math.max(0.06, 1.0 - Math.abs(z / 1.4));
     mp.setX(i, x * wingSpanAtZ);
   }
-  mantaGeo.computeVertexNormals();
+  mantaBase.computeVertexNormals();
+  const mantaParts: THREE.BufferGeometry[] = [mantaBase];
+  for (const side of [-1, 1]) {
+    const horn = new THREE.ConeGeometry(0.11, 0.62, 5);
+    horn.rotateX(Math.PI * 0.5);
+    horn.rotateY(side * -0.18);
+    horn.translate(side * 0.28, 0.0, 1.42);
+    mantaParts.push(horn);
+  }
+  const mantaTail = new THREE.CylinderGeometry(0.035, 0.006, 2.2, 4);
+  mantaTail.rotateX(Math.PI * 0.5);
+  mantaTail.translate(0, 0, -2.35);
+  mantaParts.push(mantaTail);
+  const mantaGeo = mergeSimple(mantaParts);
   const mantaMat = new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     uniforms: { uTime: { value: 0 } },
@@ -616,6 +715,9 @@ export function createMarineWildlifeSystem(
         float distX = abs(p.x);
         // Real-time sinusoidal pectoral wing undulation: y = A * |x|^1.3 * sin(k*z - w*t)
         p.y += pow(distX, 1.3) * 0.24 * sin(p.z * 1.8 - uTime * 3.4);
+        if (p.z < -1.3) {
+          p.x += sin(p.z * 2.2 - uTime * 3.4) * (-p.z - 1.3) * 0.14;
+        }
         vWing = clamp(distX / 1.8, 0.0, 1.0);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
       }
@@ -640,9 +742,11 @@ export function createMarineWildlifeSystem(
     cameraPos: THREE.Vector3,
     onWhaleSong?: () => void,
   ) => {
+    marineUniforms.uTime.value = elapsed;
+
     const nearOcean = cameraPos.distanceToSquared(oceanCenter) < 95 * 95;
     if (nearOcean) {
-      // Ballistic humpback whale breach arc every ~16s
+      // Ballistic humpback whale breach arc with rolled splash-down re-entry
       whaleCycle -= delta;
       if (whaleCycle <= -4.5) {
         whaleCycle = 12 + Math.random() * 6;
@@ -656,61 +760,74 @@ export function createMarineWildlifeSystem(
           oceanCenter.y + yArc,
           oceanCenter.z - 6 + t * 12,
         );
-        whale.rotation.x = -(0.5 - t) * 1.4;
-        whale.rotation.z = Math.sin(t * Math.PI) * 0.35;
+        whale.rotation.x = -(0.5 - t) * 1.48;
+        whale.rotation.z = Math.sin(t * Math.PI) * 0.65;
         whale.visible = true;
       } else {
         whale.visible = false;
       }
 
-      // Synchronized porpoising dolphin pod
+      // Synchronized porpoising dolphin pod (velocity-aligned pitch + lateral pod stagger)
       for (let i = 0; i < dolphins.length; i++) {
         const ph = elapsed * 0.95 + i * 0.75;
         const angle = elapsed * 0.22 + i * 0.38;
         const r = 13 + (i % 2) * 3.5;
         const leap = Math.max(-1.6, Math.sin(ph * 1.8) * 2.4 - 0.5);
+        const vy = Math.cos(ph * 1.8) * 2.4 * 1.8;
         dolphins[i].position.set(
           oceanCenter.x + Math.cos(angle) * r,
           oceanCenter.y + leap,
           oceanCenter.z + Math.sin(angle) * r,
         );
         dolphins[i].rotation.y = -angle;
-        dolphins[i].rotation.x = -Math.cos(ph * 1.8) * 0.55;
+        dolphins[i].rotation.x = -Math.atan2(vy, 4.2) * 0.75;
+        dolphins[i].rotation.z = Math.sin(ph * 0.9) * 0.18;
       }
 
-      // Dynamic-soaring albatross & seagulls
+      // Dynamic-soaring albatross & seagulls (long banked wave-trough glides + rare slow wingbeats)
       for (let i = 0; i < seabirds.length; i++) {
-        const a = elapsed * (0.28 + i * 0.04) + i * 1.3;
+        const sb = seabirds[i];
+        const a = elapsed * (0.26 + i * 0.035) + i * 1.3;
         const r = 16 + i * 4.5;
-        const swoopY = 4.5 + i * 1.8 + Math.sin(a * 2.0) * 2.6;
-        seabirds[i].position.set(
+        const swoopY = 2.6 + i * 1.4 + Math.sin(a * 2.0) * 3.4;
+        const climbSlope = Math.cos(a * 2.0);
+        sb.group.position.set(
           oceanCenter.x + Math.cos(a) * r,
           oceanCenter.y + swoopY,
           oceanCenter.z + Math.sin(a) * r,
         );
-        seabirds[i].rotation.y = -a;
-        seabirds[i].rotation.z = Math.cos(a * 2.0) * 0.42;
+        sb.group.rotation.y = -a;
+        sb.group.rotation.x = -climbSlope * 0.22;
+        sb.group.rotation.z = climbSlope * 0.52;
+        // Rare corrective wingbeats when climbing out of wave trough; locked soaring dihedral otherwise
+        const flapEnv =
+          Math.max(0, Math.sin(elapsed * 0.45 + i * 2.1) - 0.65) * 2.85;
+        const wingAngle = 0.08 + Math.sin(elapsed * 5.2 + i) * 0.32 * flapEnv;
+        sb.leftWing.rotation.z = wingAngle;
+        sb.rightWing.rotation.z = -wingAngle;
       }
     }
 
-    // Pulsating moon jellyfish + gliding manta ray in Coral Lagoon
+    // Pulsating moon jellyfish + banking manta ray in Coral Lagoon
     if (cameraPos.distanceToSquared(lagoonCenter) < 85 * 85) {
       for (let i = 0; i < jellies.length; i++) {
-        const pulse = Math.sin(elapsed * 1.8 + i * 0.9);
-        const s = 1.0 + pulse * 0.16;
-        jellies[i].scale.set(s, 1.0 - pulse * 0.12, s);
+        const jetPulse = Math.max(0, Math.sin(elapsed * 2.4 + i * 0.9));
         jellies[i].position.y =
-          lagoonCenter.y + 1.3 + Math.sin(elapsed * 0.6 + i) * 0.85;
+          lagoonCenter.y +
+          1.2 +
+          Math.sin(elapsed * 0.55 + i) * 0.85 +
+          jetPulse * 0.12;
+        jellies[i].rotation.z = Math.sin(elapsed * 0.7 + i) * 0.12;
       }
       mantaMat.uniforms.uTime.value = elapsed;
-      const ma = elapsed * 0.24;
+      const ma = elapsed * 0.22;
       manta.position.set(
         lagoonCenter.x + Math.cos(ma) * 11.5,
         lagoonCenter.y + 0.55 + Math.sin(elapsed * 1.1) * 0.35,
         lagoonCenter.z + Math.sin(ma) * 11.5,
       );
       manta.rotation.y = -ma;
-      manta.rotation.z = Math.sin(elapsed * 1.4) * 0.16;
+      manta.rotation.z = 0.24 + Math.sin(elapsed * 1.2) * 0.14;
     }
   };
 
