@@ -206,9 +206,12 @@ export class ForestEngine {
   private prismFocusX = 0.5;
   private prismFocusY = 0.5;
 
-  // Stillness & walking-step cadence tracking
+  // Stillness & walking-step cadence tracking + Steadicam gimbal smoothing
   private stillnessSec = 0;
   private prevBobSin = 0;
+  private smoothCamY = 0;
+  private smoothFwd = new THREE.Vector3(0, 0, 1);
+  private smoothCamInit = false;
 
   // Reusable vectors & colors (zero per-frame GC allocations!)
   private camPos = new THREE.Vector3();
@@ -408,12 +411,12 @@ export class ForestEngine {
     this.targetMouseY *= 0.25;
   }
 
-  /** Triggers a gentle pre-ASCII 3D world ripple (between 3D render and stationary ASCII layer) */
-  private triggerWorldRipple(amp = 0.0085, duration = 3.6) {
+  /** Triggers a gentle pre-ASCII 3D world ripple (capped for vestibular comfort) */
+  private triggerWorldRipple(amp = 0.0042, duration = 3.6) {
     if (this.rippleAge < this.rippleDuration * 0.65) return;
     this.rippleAge = 0;
     this.rippleDuration = duration;
-    this.rippleMaxAmp = amp;
+    this.rippleMaxAmp = Math.min(0.0045, amp);
     this.rippleOriginX = 0.28 + Math.random() * 0.44;
     this.rippleOriginY = 0.3 + Math.random() * 0.4;
   }
@@ -599,20 +602,18 @@ export class ForestEngine {
       }
     }
 
-    // 2. Finer, denser Ornstein-Uhlenbeck + Harmonic ASCII Cell-Size Breathing
-    const meanCell = this.isMobileGpu ? 5.4 : 6.8;
-    const minCell = this.isMobileGpu ? 4.4 : 5.2;
-    const maxCell = this.isMobileGpu ? 6.8 : 8.8;
-    const harmonicAmp = this.isMobileGpu ? 1.05 : 1.55;
+    // 2. Calm, slow tidal ASCII Cell-Size Breathing (zero random micro-jitter for visual comfort)
+    const meanCell = this.isMobileGpu ? 5.4 : 6.6;
+    const minCell = this.isMobileGpu ? 4.8 : 5.8;
+    const maxCell = this.isMobileGpu ? 6.0 : 7.4;
+    const harmonicAmp = this.isMobileGpu ? 0.52 : 0.72;
     const harmonicTarget =
       meanCell +
-      Math.sin(this.elapsed * 0.085) *
-        Math.cos(this.elapsed * 0.037) *
+      Math.sin(this.elapsed * 0.034) *
+        Math.cos(this.elapsed * 0.015) *
         harmonicAmp;
     const ouAccel =
-      (harmonicTarget - this.cellSizeCss) * 0.34 -
-      this.cellSizeVel * 0.88 +
-      (Math.random() - 0.5) * 0.32;
+      (harmonicTarget - this.cellSizeCss) * 0.26 - this.cellSizeVel * 0.96;
     this.cellSizeVel += ouAccel * delta;
     this.cellSizeCss = THREE.MathUtils.clamp(
       this.cellSizeCss + this.cellSizeVel * delta,
@@ -639,8 +640,8 @@ export class ForestEngine {
       1 - Math.exp(-delta * 0.45),
     );
 
-    // 4. Critically-damped spring pointer tracking
-    const stiffness = 14.0;
+    // 4. Silky critically-damped spring pointer tracking (weighted & non-twitchy)
+    const stiffness = 6.5;
     const damping = 2.0 * Math.sqrt(stiffness);
     const ax =
       (this.targetMouseX - this.smoothMouseX) * stiffness -
@@ -715,12 +716,9 @@ export class ForestEngine {
     );
 
     const baseRate = 0.00058 * BASE_WALK_SPEED;
-    const mousePaceMod = 1.0 + this.smoothMouseY * 0.14 - edgeFactor * 0.06;
     const prevProgress = this.progress;
     this.progress =
-      (this.progress +
-        delta * baseRate * mousePaceMod * slopePaceMod * this.speedEase) %
-      1;
+      (this.progress + delta * baseRate * slopePaceMod * this.speedEase) % 1;
 
     const curSector = Math.floor(this.progress * ZONE_COUNT) % ZONE_COUNT;
     if (curSector !== this.lastSector) {
@@ -757,8 +755,8 @@ export class ForestEngine {
     }
     this.prevBobSin = walkSin;
 
-    const walkBob = walkSin * 0.068 * this.speedEase;
-    const idleBreath = Math.sin(this.elapsed * 0.9) * 0.026;
+    const walkBob = walkSin * 0.016 * this.speedEase;
+    const idleBreath = Math.sin(this.elapsed * 0.7) * 0.008;
 
     const mouseSpeed = Math.hypot(this.mouseVelX, this.mouseVelY);
     if (!this.isPlaying && mouseSpeed < 0.25) {
@@ -767,63 +765,80 @@ export class ForestEngine {
       this.stillnessSec = Math.max(0, this.stillnessSec - delta * 2.0);
     }
 
-    this.camPos.addScaledVector(this.right, this.smoothMouseX * 0.65);
+    this.camPos.addScaledVector(this.right, this.smoothMouseX * 0.1);
+    let targetCamY: number;
     if (zone.id === 'ocean') {
-      // Gentle pelagic skiff buoyancy bobbing over the rolling ocean swells
-      this.camPos.y =
+      // Calm, grounded skiff buoyancy over the rolling swells (no seasickness heave!)
+      targetCamY =
         this.pathData.oceanCenter.y +
         2.45 +
-        Math.sin(this.elapsed * 1.15) * 0.48 +
-        Math.cos(this.elapsed * 0.72) * 0.25;
+        Math.sin(this.elapsed * 0.75) * 0.1 +
+        Math.cos(this.elapsed * 0.48) * 0.04;
     } else if (zone.id === 'jungleriver' || zone.id === 'lagoon') {
       const waterY =
         zone.id === 'lagoon'
           ? this.pathData.lagoonCenter.y
           : this.pathData.jungleRiverCenter.y;
-      this.camPos.y = Math.max(
-        waterY + 1.85 + Math.sin(this.elapsed * 1.0) * 0.12,
+      targetCamY = Math.max(
+        waterY + 1.85 + Math.sin(this.elapsed * 0.75) * 0.04,
         this.pathData.getTerrainHeight(this.camPos.x, this.camPos.z) +
           1.78 +
           walkBob +
           idleBreath,
       );
     } else {
-      this.camPos.y =
+      targetCamY =
         this.pathData.getTerrainHeight(this.camPos.x, this.camPos.z) +
         1.78 +
         walkBob +
         idleBreath;
     }
 
+    // Steadicam low-pass filter on vertical elevation & path turns to eliminate horizon bounce/whip
+    this.baseFwdTmp.copy(this.tangent).setY(0).normalize();
+    if (!this.smoothCamInit || this.isFirstFrame) {
+      this.smoothCamY = targetCamY;
+      this.smoothFwd.copy(this.baseFwdTmp);
+      this.smoothCamInit = true;
+    } else {
+      this.smoothCamY = THREE.MathUtils.lerp(
+        this.smoothCamY,
+        targetCamY,
+        1 - Math.exp(-delta * 3.2),
+      );
+      this.smoothFwd
+        .lerp(this.baseFwdTmp, 1 - Math.exp(-delta * 3.4))
+        .normalize();
+    }
+    this.camPos.y = this.smoothCamY;
     this.camera.position.copy(this.camPos);
 
     // Wide spherical look-around: FIXED left/right (+easeX looks right, -easeX looks left!)
-    // + grade-following natural pitch bias so climbs lift your gaze & descents reveal the valley below
+    // + gentle grade-following pitch bias
     const easeX =
       Math.sign(this.smoothMouseX) *
       Math.pow(Math.abs(this.smoothMouseX), 1.12);
     const easeY =
       Math.sign(this.smoothMouseY) * Math.pow(Math.abs(this.smoothMouseY), 1.1);
-    const yawAngle = easeX * (78 * (Math.PI / 180));
+    const yawAngle = easeX * (74 * (Math.PI / 180));
     const gradePitch =
-      Math.atan2(this.lookAheadPos.y - this.camPos.y, 18.0) * 0.45;
+      Math.atan2(this.lookAheadPos.y - this.camPos.y, 18.0) * 0.32;
     // Lower golden-ratio horizon framing (+7 deg desktop, +11 deg portrait mobile) for more canopy & sky!
     const neutralHorizonLift = (this.isCompact ? 11.0 : 7.0) * (Math.PI / 180);
     const mousePitch =
       easeY >= 0
-        ? easeY * (56 * (Math.PI / 180))
-        : easeY * (38 * (Math.PI / 180));
+        ? easeY * (52 * (Math.PI / 180))
+        : easeY * (34 * (Math.PI / 180));
     const pitchAngle = THREE.MathUtils.clamp(
       neutralHorizonLift + gradePitch + mousePitch,
-      -0.65,
-      1.25,
+      -0.6,
+      1.18,
     );
 
-    this.baseFwdTmp.copy(this.tangent).setY(0).normalize();
     const cosY = Math.cos(yawAngle);
     const sinY = Math.sin(yawAngle);
-    const horizX = this.baseFwdTmp.x * cosY - this.baseFwdTmp.z * sinY;
-    const horizZ = this.baseFwdTmp.x * sinY + this.baseFwdTmp.z * cosY;
+    const horizX = this.smoothFwd.x * cosY - this.smoothFwd.z * sinY;
+    const horizZ = this.smoothFwd.x * sinY + this.smoothFwd.z * cosY;
 
     const cosP = Math.cos(pitchAngle);
     const sinP = Math.sin(pitchAngle);
@@ -835,11 +850,8 @@ export class ForestEngine {
     const lookTarget = this.lookTargetTmp;
     this.camera.lookAt(lookTarget);
 
-    const targetFov =
-      60 +
-      edgeFactor * 6.5 * (0.4 + effectiveUnease * 0.6) +
-      audioMetrics.breathWave * 1.1 +
-      dissolveVal * 10.0; // gentle liminal FOV inhale during map threshold drift
+    // Rock-steady FOV during walking (zero dolly-zoom vertigo; tiny <=2.5 deg ease only on map dissolve)
+    const targetFov = 60 + dissolveVal * 2.5;
     if (Math.abs(this.camera.fov - targetFov) > 0.02) {
       this.camera.fov = THREE.MathUtils.lerp(
         this.camera.fov,
