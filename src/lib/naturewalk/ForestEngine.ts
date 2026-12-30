@@ -269,7 +269,11 @@ export class ForestEngine {
     this.world = buildForestWorld(this.pathData);
     this.audio = new ForestAudioEngine();
     this.audio.setEnabled(this.soundEnabled);
-    this.audio.setVolume(0.62);
+    this.audio.setVolume(0.74);
+    this.audio.setOnStateChange((running) => {
+      this.soundActive = running && this.soundEnabled;
+      this.emitHud(true);
+    });
 
     // Randomize starting biome & initial weather right out of the gate!
     const startZoneIdx = Math.floor(Math.random() * ZONE_LIST.length);
@@ -828,9 +832,11 @@ export class ForestEngine {
       0.72,
       1.32,
     );
+    const biomeFogScale = zone.id === 'redwood' ? 0.62 : 1.0;
     const targetFog =
-      BASE_FOG_DENSITY * weatherDef.fogMultiplier * elevationMod +
-      edgeFactor * 0.005 * effectiveUnease;
+      (BASE_FOG_DENSITY * weatherDef.fogMultiplier * elevationMod +
+        edgeFactor * 0.005 * effectiveUnease) *
+      biomeFogScale;
     this.world.fog.density = THREE.MathUtils.lerp(
       this.world.fog.density,
       targetFog,
@@ -908,15 +914,20 @@ export class ForestEngine {
 
     // Radiative Beer-Lambert fog bank & blizzard visibility contraction (capped so scenes stay readable!)
     if (transientWeather.mistSurge > 0.01) {
-      this.world.fog.density += transientWeather.mistSurge * 0.006;
+      this.world.fog.density +=
+        transientWeather.mistSurge * 0.006 * biomeFogScale;
     }
     if (transientWeather.fogLevel > 0.01) {
-      this.world.fog.density += transientWeather.fogLevel * 0.012;
+      this.world.fog.density +=
+        transientWeather.fogLevel * 0.012 * biomeFogScale;
     }
     if (transientWeather.blizzardLevel > 0.01) {
       this.world.fog.density += transientWeather.blizzardLevel * 0.018;
     }
-    this.world.fog.density = Math.min(0.032, this.world.fog.density);
+    this.world.fog.density = Math.min(
+      zone.id === 'redwood' ? 0.019 : 0.032,
+      this.world.fog.density,
+    );
 
     this.audio.setWeatherLevels(
       Math.max(transientWeather.rainLevel, this.currentRain * 0.35),

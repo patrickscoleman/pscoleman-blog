@@ -88,6 +88,19 @@ export function NatureWalkCanvas() {
     };
     window.addEventListener('resize', handleResize);
 
+    // iOS Safari requires touchend/click (not just pointerdown) to reliably unlock Web Audio,
+    // and suspends/interrupts AudioContext when switching apps or locking the screen.
+    const handleTouchUnlock = () => {
+      engine.unlockAudio();
+    };
+    const handleVisibilityResume = () => {
+      if (document.visibilityState === 'visible') {
+        engine.unlockAudio();
+      }
+    };
+    window.addEventListener('touchend', handleTouchUnlock, { passive: true });
+    document.addEventListener('visibilitychange', handleVisibilityResume);
+
     const hintTimer = window.setTimeout(() => {
       engine.setShowInitialHint(false);
     }, 5500);
@@ -95,6 +108,8 @@ export function NatureWalkCanvas() {
     return () => {
       window.clearTimeout(hintTimer);
       window.removeEventListener('resize', handleResize);
+      window.removeEventListener('touchend', handleTouchUnlock);
+      document.removeEventListener('visibilitychange', handleVisibilityResume);
       engine.dispose();
       engineRef.current = null;
     };
@@ -280,6 +295,7 @@ export function NatureWalkCanvas() {
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (mapOpen) return;
     if (e.pointerType === 'touch') {
+      engineRef.current?.unlockAudio();
       lastTouchEndRef.current = performance.now();
       const t = touchRef.current;
       touchRef.current = null;

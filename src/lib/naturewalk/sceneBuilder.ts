@@ -1102,8 +1102,8 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.82,
-      emissive: 0x26120a,
-      emissiveIntensity: 0.42,
+      emissive: 0x381c10,
+      emissiveIntensity: 0.52,
     }),
   );
   const redwoodMesh = new THREE.InstancedMesh(redwoodGeo, redwoodMat, 88);
@@ -1134,24 +1134,31 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   redwoodMesh.instanceMatrix.needsUpdate = true;
   scene.add(redwoodMesh);
 
-  // Slanted backlit moonlit volumetric fog shafts piercing Redwood Cathedral so trunks pop in silhouette!
-  const shaftGeo = track(new THREE.ConeGeometry(3.6, 26, 10, 1, true));
+  // Delicate narrow warm-silver canopy light shafts off-trail + soft overhead moonlit nave pools
+  // (NormalBlending + low opacity avoids blue additive bloom washout while highlighting towering trunks!)
+  const shaftGeo = track(new THREE.ConeGeometry(1.3, 24, 10, 1, true));
   const shaftMat = track(
     new THREE.MeshBasicMaterial({
-      color: 0x9ad8e8,
+      color: 0xc8bfa4,
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.045,
       side: THREE.DoubleSide,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
     }),
   );
-  for (let s = 0; s < 8; s++) {
-    const spt = pathData.curve.getPointAt(zoneT('redwood', 0.08 + s * 0.115));
+  for (let s = 0; s < 6; s++) {
+    const spt = pathData.curve.getPointAt(zoneT('redwood', 0.1 + s * 0.16));
     const shaft = new THREE.Mesh(shaftGeo, shaftMat);
-    shaft.position.set(spt.x + (s % 2 === 0 ? 4.2 : -4.2), spt.y + 10.5, spt.z);
-    shaft.rotation.set(0.24, 0, s % 2 === 0 ? -0.32 : 0.32);
+    shaft.position.set(spt.x + (s % 2 === 0 ? 7.8 : -7.8), spt.y + 11.0, spt.z);
+    shaft.rotation.set(0.18, 0, s % 2 === 0 ? -0.24 : 0.24);
     scene.add(shaft);
+  }
+  for (let p = 0; p < 4; p++) {
+    const ppt = pathData.curve.getPointAt(zoneT('redwood', 0.15 + p * 0.23));
+    const canopyPool = new THREE.PointLight(0xd6c8a8, 28, 30, 1.35);
+    canopyPool.position.set(ppt.x, ppt.y + 8.5, ppt.z);
+    scene.add(canopyPool);
   }
 
   // Populate Sparser Biomes: Wildflower Tufts (Rolling Downs & Lavender Moor), Desert Agave (Canyon & Dunes),
