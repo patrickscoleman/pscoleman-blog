@@ -2806,13 +2806,15 @@ export function createRuinsAltarGeometry(seed = 691): THREE.BufferGeometry {
  * Narrow surf-eroded sea-level undercut expanding into a stratified overhanging cliff pillar!
  */
 export function createSeaStackGeometry(seed = 677): THREE.BufferGeometry {
-  const geo = new THREE.CylinderGeometry(1.7, 3.2, 14.5, 12, 12, false);
+  const geo = new THREE.CylinderGeometry(1.7, 3.2, 14.5, 14, 14, false);
   geo.translate(0, 6.8, 0);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const cols = new Float32Array(pos.count * 3);
-  const cWet = new THREE.Color(0x22303c);
-  const cFoam = new THREE.Color(0x7ca2b8);
-  const cRock = new THREE.Color(0x4c5a68);
+  const cWet = new THREE.Color(0x364652);
+  const cSalt = new THREE.Color(0xb2c8d2);
+  const cRockDark = new THREE.Color(0x647480);
+  const cRockLight = new THREE.Color(0xa6b6c2);
+  const cTurf = new THREE.Color(0x52825c);
   const tmp = new THREE.Color();
 
   for (let i = 0; i < pos.count; i++) {
@@ -2823,14 +2825,21 @@ export function createSeaStackGeometry(seed = 677): THREE.BufferGeometry {
     const notch = 1.0 - 0.34 * Math.exp(-Math.pow((y - 3.0) / 1.4, 2));
     const strata =
       1.0 +
-      Math.sin(y * 1.8 + seed) * 0.1 +
-      fbm2D(x * 0.35 + seed, y * 0.28 + z * 0.35, 3) * 0.34;
+      Math.sin(y * 2.1 + seed) * 0.12 +
+      fbm2D(x * 0.38 + seed, y * 0.3 + z * 0.38, 3) * 0.36;
     pos.setX(i, x * notch * strata);
     pos.setZ(i, z * notch * strata);
 
-    if (y < 2.2) tmp.copy(cWet);
-    else if (y < 3.4) tmp.copy(cFoam);
-    else tmp.copy(cRock).multiplyScalar(0.85 + Math.sin(y * 1.6) * 0.15);
+    if (y < 2.2) {
+      tmp.copy(cWet);
+    } else if (y < 3.4) {
+      tmp.copy(cSalt);
+    } else if (y > 12.8) {
+      tmp.copy(cTurf);
+    } else {
+      const band = 0.5 + 0.5 * Math.sin(y * 1.9 + seed * 0.7);
+      tmp.copy(cRockDark).lerp(cRockLight, band * 0.85);
+    }
     cols[i * 3] = tmp.r;
     cols[i * 3 + 1] = tmp.g;
     cols[i * 3 + 2] = tmp.b;
@@ -2838,6 +2847,80 @@ export function createSeaStackGeometry(seed = 677): THREE.BufferGeometry {
   geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
   geo.computeVertexNormals();
   return geo;
+}
+
+/** Wave-carved natural coastal stone sea arch (Spray-Swept Headlands) */
+export function createSeaArchGeometry(seed = 689): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const cWet = new THREE.Color(0x3a4a56);
+  const cRock = new THREE.Color(0x8fa2ae);
+  const cLichen = new THREE.Color(0x5c8c64);
+
+  // Two rugged sea-worn buttress piers + thick natural stone bridge span
+  for (const side of [-1, 1]) {
+    const pier = new THREE.CylinderGeometry(1.35, 2.25, 8.8, 10, 8);
+    pier.translate(0, 4.4, 0);
+    const pp = pier.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pp.count; i++) {
+      const x = pp.getX(i);
+      const y = pp.getY(i);
+      const z = pp.getZ(i);
+      const n = 1 + fbm2D(x * 0.5 + seed + side, y * 0.35, 2) * 0.32;
+      pp.setXYZ(i, side * 4.4 + x * n, y, z * n);
+    }
+    pier.computeVertexNormals();
+    parts.push(fillVertexColor(pier, cWet, cRock, 0, 8.5));
+  }
+
+  const span = new THREE.BoxGeometry(10.2, 2.4, 3.2, 10, 4, 4);
+  const sp = span.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < sp.count; i++) {
+    const x = sp.getX(i);
+    const y = sp.getY(i);
+    const z = sp.getZ(i);
+    const archLift = Math.cos((x / 5.2) * Math.PI * 0.45) * 1.45;
+    const n = fbm2D(x * 0.45 + seed, z * 0.5, 2) * 0.38;
+    sp.setXYZ(i, x, 8.2 + y + archLift + n, z + n * 0.6);
+  }
+  span.computeVertexNormals();
+  parts.push(fillVertexColor(span, cRock, cLichen, 7.6, 11.2));
+  return mergeBufferGeometries(parts);
+}
+
+/** Jagged tilted coastal headland crag & tide-pool slab outcrop (Spray-Swept Headlands) */
+export function createHeadlandCragGeometry(seed = 697): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const cWet = new THREE.Color(0x384854);
+  const cSalt = new THREE.Color(0xa8bec8);
+  const cRock = new THREE.Color(0x889aa6);
+
+  for (let k = 0; k < 3; k++) {
+    const h = k === 0 ? 7.2 : 3.2 + rng() * 3.4;
+    const r = k === 0 ? 2.6 : 1.5 + rng() * 1.1;
+    const slab = new THREE.DodecahedronGeometry(r, 1);
+    slab.scale(1.15, h / (r * 1.7), 0.78);
+    const p = slab.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) {
+      const vx = p.getX(i);
+      const vy = p.getY(i);
+      const vz = p.getZ(i);
+      const step = Math.sin(vy * 2.4 + seed + k) * 0.14;
+      const n = fbm3D(vx * 0.45 + seed + k, vy * 0.4, vz * 0.45, 2) * 0.28;
+      p.setXYZ(i, vx * (1 + n + step), vy, vz * (1 + n));
+    }
+    slab.rotateZ((k - 1) * 0.28 + (rng() - 0.5) * 0.18);
+    slab.translate(
+      k === 0 ? 0 : k === 1 ? -2.2 : 2.3,
+      h * 0.36,
+      (rng() - 0.5) * 1.8,
+    );
+    slab.computeVertexNormals();
+    parts.push(
+      fillVertexColor(slab, cWet, k === 1 ? cSalt : cRock, 0, h * 0.85),
+    );
+  }
+  return mergeBufferGeometries(parts);
 }
 
 /**

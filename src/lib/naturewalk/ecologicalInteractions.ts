@@ -36,7 +36,7 @@ interface ActiveSplash {
 export class WaterSplashSystem {
   readonly root = new THREE.Group();
   private readonly poolSize = 6;
-  private readonly dropsPerSplash = 18;
+  private readonly dropsPerSplash = 42;
   private splashes: ActiveSplash[] = [];
   private dropGeo: THREE.BufferGeometry;
   private dropMat: THREE.LineBasicMaterial;
@@ -141,20 +141,23 @@ export class WaterSplashSystem {
       }
 
       // Expanding Bessel-damped concentric surface ripple ring
-      const ringRadius = (0.35 + t * 3.8) * sp.scale;
+      const ringRadius = (0.32 + t * 3.6) * sp.scale;
       sp.ringMesh.scale.setScalar(ringRadius);
-      sp.ringMat.opacity = (1 - t) * (1 - t) * 0.72;
+      sp.ringMat.opacity = (1 - t) * (1 - t) * 0.64;
 
-      // Ballistic water droplet crown: x = v0*t, y = v0y*t - 0.5*g*t^2
+      // Fine air-dragged ballistic spray droplets: x = (v0/k)(1-e^-kt), y = v0y*t - 0.5*g*t^2
       const g = 9.81;
-      const fade = Math.max(0, 1 - t * 1.25);
+      const dragK = 1.15;
+      const dragFactor = (1 - Math.exp(-dragK * sp.age)) / dragK;
+      const expDrag = Math.exp(-dragK * sp.age);
+      const fade = Math.max(0, 1 - t * 1.18);
       for (let d = 0; d < this.dropsPerSplash; d++) {
         const vx = sp.vels[d * 3];
         const vy = sp.vels[d * 3 + 1];
         const vz = sp.vels[d * 3 + 2];
-        const px = sp.origin.x + vx * sp.age;
+        const px = sp.origin.x + vx * dragFactor;
         const py = sp.origin.y + vy * sp.age - 0.5 * g * sp.age * sp.age;
-        const pz = sp.origin.z + vz * sp.age;
+        const pz = sp.origin.z + vz * dragFactor;
         const idx = (sIdx * this.dropsPerSplash + d) * 2;
         if (py < sp.origin.y - 0.1 || fade <= 0.01) {
           posAttr.setXYZ(idx, 0, -999, 0);
@@ -162,17 +165,17 @@ export class WaterSplashSystem {
           colAttr.setXYZ(idx, 0, 0, 0);
           colAttr.setXYZ(idx + 1, 0, 0, 0);
         } else {
-          const dtTail = 0.045;
+          const dtTail = 0.022;
           posAttr.setXYZ(idx, px, py, pz);
           posAttr.setXYZ(
             idx + 1,
-            px - vx * dtTail,
+            px - vx * expDrag * dtTail,
             py - (vy - g * sp.age) * dtTail,
-            pz - vz * dtTail,
+            pz - vz * expDrag * dtTail,
           );
-          const bright = 1.45 * fade;
-          colAttr.setXYZ(idx, 0.78 * bright, 0.94 * bright, 1.0 * bright);
-          colAttr.setXYZ(idx + 1, 0.35 * bright, 0.6 * bright, 0.78 * bright);
+          const bright = 1.25 * fade;
+          colAttr.setXYZ(idx, 0.82 * bright, 0.94 * bright, 1.0 * bright);
+          colAttr.setXYZ(idx + 1, 0.42 * bright, 0.66 * bright, 0.82 * bright);
         }
       }
     }
