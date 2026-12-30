@@ -380,7 +380,7 @@ export class Map3DRenderer {
     this.scene.background = new THREE.Color('#04080e');
 
     this.camera = new THREE.PerspectiveCamera(36, width / height, 0.5, 120);
-    this.camera.position.set(0, 26.5, 4.2);
+    this.camera.position.set(0, 26.8, 1.8);
     this.camera.lookAt(0, 0, 0);
 
     const rtW = Math.max(2, Math.floor(width * 0.5));
@@ -474,8 +474,8 @@ export class Map3DRenderer {
             (e - input.seaLevel) / Math.max(0.01, 1 - input.seaLevel),
           );
           const reliefY = isRiv
-            ? Math.max(0.06, Math.pow(landH, 1.35) * 3.4 - 0.18)
-            : 0.16 + Math.pow(landH, 1.32) * 3.85;
+            ? Math.max(0.04, Math.pow(landH, 1.25) * 1.45 - 0.1)
+            : 0.1 + Math.pow(landH, 1.25) * 1.75;
           pos.setY(vi, reliefY);
 
           const meta = ZONE_LIST[Math.max(0, z)] ?? ZONE_LIST[0];
@@ -565,7 +565,7 @@ export class Map3DRenderer {
     this.lastTime = now;
     const elapsed = (now - this.startTime) * 0.001;
 
-    // Gentle oblique 3D camera parallax tilt (±5 deg) so ridges & valleys visibly catch moonlight
+    // Mild, refined oblique 3D camera parallax tilt so ridges catch moonlight without exaggeration
     const lerpK = 1 - Math.exp(-delta * 4.5);
     this.smoothTiltX = THREE.MathUtils.lerp(
       this.smoothTiltX,
@@ -579,11 +579,11 @@ export class Map3DRenderer {
     );
 
     this.camera.position.set(
-      this.smoothTiltX * 2.2,
-      25.5 - this.smoothTiltY * 0.6,
-      3.8 + this.smoothTiltY * 1.8,
+      this.smoothTiltX * 0.9,
+      26.6 - this.smoothTiltY * 0.25,
+      1.8 + this.smoothTiltY * 0.75,
     );
-    this.camera.lookAt(0, 0.3, 0);
+    this.camera.lookAt(0, 0.15, 0);
 
     // Occasional subtle concentric pre-ASCII ripple across the 3D relief map
     this.rippleCooldown -= delta;

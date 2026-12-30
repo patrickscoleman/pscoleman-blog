@@ -1123,6 +1123,7 @@ export class WildlifeSystem {
     onOwlCall?: () => void;
     onWingRustle?: () => void;
     onFrogCroak?: () => void;
+    onFrogSplash?: (x: number, y: number, z: number) => void;
   }): string | null {
     const {
       elapsed,
@@ -1134,6 +1135,7 @@ export class WildlifeSystem {
       onOwlCall,
       onWingRustle,
       onFrogCroak,
+      onFrogSplash,
     } = params;
 
     // === 1. SCULPTED NIGHT OWL ===
@@ -1671,7 +1673,20 @@ export class WildlifeSystem {
           THREE.MathUtils.lerp(f.basePos.y, f.targetPos.y, u) + arc,
           THREE.MathUtils.lerp(f.basePos.z, f.targetPos.z, u),
         );
-        if (u >= 1) f.leaping = false;
+        if (u >= 1) {
+          f.leaping = false;
+          if (
+            onFrogSplash &&
+            f.mesh.position.y <= this.pondCenter.y + 0.16 &&
+            f.mesh.position.distanceToSquared(cameraPos) < 36 * 36
+          ) {
+            onFrogSplash(
+              f.mesh.position.x,
+              this.pondCenter.y,
+              f.mesh.position.z,
+            );
+          }
+        }
       }
     }
 

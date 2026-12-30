@@ -878,6 +878,9 @@ export class ForestEngine {
         this.audio.triggerGeyserJet();
         this.triggerWorldRipple(0.008, 3.4);
       },
+      onWaterSplash: (intensity) => this.audio.triggerWaterSplash(intensity),
+      onWoodpeckerDrum: () => this.audio.triggerWoodpeckerDrum(),
+      onBirdCall: (kind) => this.audio.triggerDistantBirdCall(kind),
     });
 
     // Assemble 2 to 4 simultaneous live math equations (f1..f4) for the integrated WebGL ASCII HUD!

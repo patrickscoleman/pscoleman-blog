@@ -1183,6 +1183,113 @@ export class ForestAudioEngine {
     };
   }
 
+  /** Subtle water entry/exit plop & dive splash (rising resonant bubble chirp + filtered spray) */
+  triggerWaterSplash(intensity = 1.0) {
+    if (!this.ctx || !this.masterGain || !this.enabled) return;
+    const now = this.ctx.currentTime;
+    const amp = Math.min(1.4, Math.max(0.3, intensity));
+
+    // Resonant bubble plop: rising sine chirp f0 -> 2.25*f0
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    const f0 = 180 + Math.random() * 140;
+    osc.frequency.setValueAtTime(f0, now);
+    osc.frequency.exponentialRampToValueAtTime(f0 * 2.25, now + 0.085);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.026 * amp, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.16);
+
+    // Soft filtered water spray hiss
+    const len = Math.floor(this.ctx.sampleRate * 0.28);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1100 + Math.random() * 450, now);
+    bp.Q.value = 1.8;
+    const sg = this.ctx.createGain();
+    sg.gain.setValueAtTime(0.0001, now);
+    sg.gain.linearRampToValueAtTime(0.018 * amp, now + 0.03);
+    sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.26 * amp);
+    src.connect(bp);
+    bp.connect(sg);
+    sg.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + 0.28);
+  }
+
+  /** Rhythmic 16Hz woody woodpecker drumming burst on hollow timber */
+  triggerWoodpeckerDrum() {
+    if (!this.ctx || !this.masterGain || !this.enabled) return;
+    const now = this.ctx.currentTime;
+    const taps = 5 + Math.floor(Math.random() * 4);
+    const interval = 0.062; // ~16 Hz
+    for (let i = 0; i < taps; i++) {
+      const t = now + i * interval;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      const pitch = 520 + Math.random() * 90;
+      osc.frequency.setValueAtTime(pitch, t);
+      osc.frequency.exponentialRampToValueAtTime(pitch * 0.45, t + 0.025);
+      const decay = 1 - i * 0.08;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.022 * decay, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.032);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.04);
+    }
+  }
+
+  /** Whisper-quiet distant bird call (kingfisher rattle / canyon hawk whistle / nightjar trill) */
+  triggerDistantBirdCall(kind: 'kingfisher' | 'hawk' | 'swallow' = 'hawk') {
+    if (!this.ctx || !this.masterGain || !this.enabled) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    if (kind === 'hawk') {
+      osc.frequency.setValueAtTime(2150, now);
+      osc.frequency.exponentialRampToValueAtTime(1420, now + 0.55);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.012, now + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.62);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.66);
+    } else {
+      const notes = kind === 'kingfisher' ? 4 : 3;
+      for (let i = 0; i < notes; i++) {
+        const t = now + i * 0.09;
+        const o = this.ctx.createOscillator();
+        const ng = this.ctx.createGain();
+        o.type = 'sine';
+        const f = kind === 'kingfisher' ? 2800 - i * 160 : 1850 + i * 140;
+        o.frequency.setValueAtTime(f, t);
+        o.frequency.exponentialRampToValueAtTime(f * 0.86, t + 0.065);
+        ng.gain.setValueAtTime(0.0001, t);
+        ng.gain.linearRampToValueAtTime(0.01, t + 0.012);
+        ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
+        o.connect(ng);
+        ng.connect(this.masterGain);
+        o.start(t);
+        o.stop(t + 0.085);
+      }
+      osc.disconnect();
+    }
+  }
+
   dispose() {
     if (this.ctx) {
       this.ctx.close().catch(() => {});

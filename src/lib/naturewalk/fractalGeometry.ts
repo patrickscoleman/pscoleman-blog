@@ -63,6 +63,81 @@ export function domainWarpedFbm2D(x: number, y: number): number {
   return fbm2D(x + wx, y + wy, 4);
 }
 
+/**
+ * Musgrave Ridged Multifractal with recursive weight feedback:
+ *   H(p) = sum w_k * (1 - |n(2^k p)|)^2 * 2^{-k*H},  w_{k+1} = clamp(s_k * G, 0, 1)
+ * Produces razor-sharp alpine arêtes, interconnected mountain spines & smooth glacial valleys.
+ */
+export function ridgedMultifractal2D(
+  x: number,
+  y: number,
+  octaves = 5,
+): number {
+  let sum = 0;
+  let freq = 1.0;
+  let amp = 0.55;
+  let weight = 1.0;
+  let norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    const raw = valueNoise2D(x * freq, y * freq) * 2 - 1;
+    let signal = 1.0 - Math.abs(raw);
+    signal *= signal;
+    signal *= weight;
+    weight = Math.max(0.08, Math.min(1.0, signal * 1.95));
+    sum += signal * amp;
+    norm += amp;
+    freq *= 2.08;
+    amp *= 0.5;
+  }
+  return sum / Math.max(0.001, norm);
+}
+
+/**
+ * Analytical Hydraulic-Eroded Mountain Height (IQ Gradient-Attenuated Ridged Multifractal):
+ * Attenuates high-frequency crags by 1 / (1 + alpha * ||grad H||^2) and carves dendritic gullies.
+ */
+export function hydraulicErodedMountain2D(x: number, y: number): number {
+  const eps = 0.08;
+  const wx = fbm2D(x * 0.7 + 1.9, y * 0.7 - 3.4, 2) * 0.65;
+  const wy = fbm2D(x * 0.7 - 4.1, y * 0.7 + 2.3, 2) * 0.65;
+  const px = x + wx;
+  const py = y + wy;
+
+  const base = ridgedMultifractal2D(px, py, 4);
+  const gx =
+    (ridgedMultifractal2D(px + eps, py, 3) -
+      ridgedMultifractal2D(px - eps, py, 3)) /
+    (2 * eps);
+  const gy =
+    (ridgedMultifractal2D(px, py + eps, 3) -
+      ridgedMultifractal2D(px, py - eps, 3)) /
+    (2 * eps);
+  const gradSq = gx * gx + gy * gy;
+
+  // Gradient-attenuated fine detail + carved dendritic erosion gullies on mid-flanks
+  const fine = ridgedMultifractal2D(px * 2.6 + 7.1, py * 2.6 - 5.3, 3);
+  const talusFactor = 1.0 / (1.0 + 0.55 * gradSq);
+  const gully =
+    Math.abs(fbm2D(px * 2.1 + gx * 0.45, py * 2.1 + gy * 0.45, 3)) * 0.22;
+
+  return Math.max(0, base * 0.82 + fine * 0.28 * talusFactor - gully * base);
+}
+
+/**
+ * Anisotropic Domain-Warped Rolling Hills (Chalk-Down Escarpments & Pastoral Vales)
+ * Replaces artificial sin*cos egg-carton hills with sweeping asymmetric topography.
+ */
+export function rollingDownsHill2D(x: number, y: number): number {
+  // Subtle geological strike rotation (28 deg) + domain-warped billow swells
+  const rx = x * 0.88 - y * 0.47;
+  const ry = x * 0.47 + y * 0.88;
+  const wx = fbm2D(rx * 0.014 + 2.1, ry * 0.014 - 1.3, 2) * 14.0;
+  const wy = fbm2D(rx * 0.014 - 3.7, ry * 0.014 + 4.2, 2) * 14.0;
+  const swell = fbm2D((rx + wx) * 0.018, (ry + wy) * 0.024, 3);
+  const billow = Math.abs(fbm2D((rx + wx) * 0.011, (ry + wy) * 0.015, 2));
+  return swell * 3.8 + billow * 2.6 + 1.4;
+}
+
 export function valueNoise3D(x: number, y: number, z: number): number {
   const ix = Math.floor(x);
   const iy = Math.floor(y);

@@ -6,15 +6,21 @@ import {
   ZONE_LIST,
   ZoneMeta,
 } from './types';
-import { domainWarpedFbm2D, fbm2D } from './fractalGeometry';
+import {
+  domainWarpedFbm2D,
+  fbm2D,
+  hydraulicErodedMountain2D,
+  rollingDownsHill2D,
+} from './fractalGeometry';
 
-// 42 organic waypoints forming a grand ~1,750-unit closed loop through all 28 biomes (~62 units each!)
+// 48 organic waypoints forming a grand ~2,540-unit closed loop (+45% longer biomes, ~90m each!)
+// With identical normalized progress rate, you walk 45% faster through 3D space while staying in each biome the same time!
 const WAYPOINTS: [number, number][] = (() => {
   const pts: [number, number][] = [];
-  const count = 42;
+  const count = 48;
   for (let i = 0; i < count; i++) {
     const a = (i / count) * Math.PI * 2;
-    const r = 274 + Math.sin(a * 3.0 + 0.4) * 20 + Math.cos(a * 5.0 - 0.7) * 11;
+    const r = 398 + Math.sin(a * 3.0 + 0.4) * 28 + Math.cos(a * 5.0 - 0.7) * 16;
     pts.push([Math.sin(a) * r, Math.cos(a) * r]);
   }
   return pts;
@@ -165,25 +171,39 @@ export function createForestPath(): ForestPathData {
       domainWarpedFbm2D(x * 0.013, z * 0.013) * 3.6 +
       fbm2D(x * 0.05 + 4.3, z * 0.05 - 2.1, 3) * 0.8;
 
-    // Standing Stones granite ridge (+4.5m)
+    // Standing Stones granite ridge (+5.2m with subtle ridged granite outcrops)
     const dClear = Math.hypot(x - clearingPt.x, z - clearingPt.z);
-    h += Math.exp(-(dClear * dClear) / (26 * 26)) * 4.5;
-
-    // Rolling Downs: sweeping harmonic grassy hills
-    const dDowns = Math.hypot(x - downsPt.x, z - downsPt.z);
-    if (dDowns < 42) {
-      const m = Math.exp(-(dDowns * dDowns) / (26 * 26));
-      const hills = Math.sin(x * 0.085) * Math.cos(z * 0.085) * 4.0 + 2.0;
-      h = THREE.MathUtils.lerp(h, hills, m * 0.78);
+    if (dClear < 52) {
+      const m = Math.exp(-(dClear * dClear) / (34 * 34));
+      h += m * (4.2 + hydraulicErodedMountain2D(x * 0.028, z * 0.028) * 3.2);
     }
 
-    // Highland Peaks: dramatic alpine climb (+14.0m!)
-    const dPeaks = Math.hypot(x - peaksPt.x, z - peaksPt.z);
-    h += Math.exp(-(dPeaks * dPeaks) / (36 * 36)) * 14.0;
+    // Rolling Downs: anisotropic domain-warped pastoral hills & chalk escarpments (zero egg-carton!)
+    const dDowns = Math.hypot(x - downsPt.x, z - downsPt.z);
+    if (dDowns < 58) {
+      const m = Math.exp(-(dDowns * dDowns) / (36 * 36));
+      const hills = rollingDownsHill2D(x, z);
+      h = THREE.MathUtils.lerp(h, hills, m * 0.84);
+    }
 
-    // Cloud-Sea Overlook: towering alpine summit above undulating cloud sea (+21.5m!)
+    // Highland Peaks: Musgrave Ridged Multifractal + Analytical Hydraulic Erosion (+18m alpine arêtes!)
+    const dPeaks = Math.hypot(x - peaksPt.x, z - peaksPt.z);
+    if (dPeaks < 70) {
+      const m = Math.exp(-(dPeaks * dPeaks) / (46 * 46));
+      const ridgeH = hydraulicErodedMountain2D(x * 0.022, z * 0.022);
+      h += m * (7.5 + ridgeH * 19.5);
+    }
+
+    // Cloud-Sea Overlook: towering eroded alpine summit above undulating cloud sea (+24m!)
     const dCloud = Math.hypot(x - cloudSeaPt.x, z - cloudSeaPt.z);
-    h += Math.exp(-(dCloud * dCloud) / (36 * 36)) * 21.5;
+    if (dCloud < 72) {
+      const m = Math.exp(-(dCloud * dCloud) / (48 * 48));
+      const summitRidge = hydraulicErodedMountain2D(
+        x * 0.02 + 4.2,
+        z * 0.02 - 1.8,
+      );
+      h += m * (13.5 + summitRidge * 18.5);
+    }
 
     // Glacial Ice Cave: high alpine glacial vault (+11.5m)
     const dGlac = Math.hypot(x - glacierPt.x, z - glacierPt.z);
@@ -230,14 +250,14 @@ export function createForestPath(): ForestPathData {
       );
     }
 
-    // Lavender Moor: gentle violet-heather swells
+    // Lavender Moor: sweeping domain-warped violet-heather ridges
     const dMoor = Math.hypot(x - moorPt.x, z - moorPt.z);
-    if (dMoor < 38) {
-      const m = Math.exp(-(dMoor * dMoor) / (24 * 24));
+    if (dMoor < 54) {
+      const m = Math.exp(-(dMoor * dMoor) / (34 * 34));
       h = THREE.MathUtils.lerp(
         h,
-        1.8 + Math.sin(x * 0.06 + z * 0.05) * 1.6,
-        m * 0.72,
+        rollingDownsHill2D(x + 90, z - 60) * 0.72,
+        m * 0.78,
       );
     }
 
