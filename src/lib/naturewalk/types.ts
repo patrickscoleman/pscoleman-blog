@@ -26,7 +26,8 @@ export type ForestZone =
   | 'ocean'
   | 'jungleriver'
   | 'lagoon'
-  | 'waterfall';
+  | 'waterfall'
+  | 'quarry';
 
 export type WeatherMood =
   | 'moonlit-mist'
@@ -535,9 +536,26 @@ const RAW_ZONES: Omit<ZoneMeta, 'index' | 'progressStart' | 'progressMid'>[] = [
     climateMoisture: 0.88,
     climateCoastal: false,
   },
+  {
+    id: 'quarry',
+    label: 'FLOODED QUARRY',
+    shortCode: 'QUARRY',
+    uneaseBias: 0.14,
+    fogHex: '#151b22',
+    skyTopHex: '#070c16',
+    skyHorizonHex: '#283340',
+    mapSymbol: '◫',
+    mapColorPrimary: '#7892a8',
+    mapColorAccent: '#c8dce8',
+    openHorizon: true,
+    isCave: false,
+    climateElev: 0.6,
+    climateMoisture: 0.42,
+    climateCoastal: false,
+  },
 ];
 
-export const ZONE_COUNT = RAW_ZONES.length; // 28 biomes
+export const ZONE_COUNT = RAW_ZONES.length; // 29 biomes
 
 // Multi-template procedural naturalist toponymy (~3,500+ non-repeating place names across 28 biomes!)
 interface ZoneToponymyPool {
@@ -1404,6 +1422,37 @@ const ZONE_NAME_POOLS: Record<ForestZone, ZoneToponymyPool> = {
       'Sheer gorge walls framing a thundering waterfall and mist-filled plunge pool',
       'Mossy cataract basin patrolled by diving kingfishers and warm spray',
       'Silver-veiled cascade roaring into dark stone pools under monsoon rain',
+    ],
+  },
+  quarry: {
+    adj: [
+      'FLOODED',
+      'BENCHED',
+      'CUT-SLATE',
+      'GRANITE-WALL',
+      'DRILL-SCARRED',
+      'OVERGROWN',
+      'MINERAL-TEAL',
+      'RECLAIMED',
+    ],
+    noun: [
+      'ROCK QUARRY',
+      'SLATE PIT',
+      'GRANITE BASIN',
+      'STONE WORKINGS',
+      'QUARRY BENCH',
+      'EXCAVATION',
+    ],
+    epithet: [
+      'THE MINERAL POOL',
+      'CUT GRANITE',
+      'CLIFF BIRCHES',
+      'TALUS SCREE',
+    ],
+    notes: [
+      'Stepped cut-granite benches, talus scree & a deep mineral-teal flooded pool',
+      'Abandoned slate quarry reclaimed by cliff birches, catenary vines & moon-lilies',
+      'Sheer blasted rock walls patrolled by rim-soaring hawks and diving kingfishers',
     ],
   },
 };

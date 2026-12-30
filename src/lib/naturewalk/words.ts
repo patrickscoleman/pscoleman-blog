@@ -332,6 +332,7 @@ const ZONE_EQUATIONS: Record<ForestZone, string[]> = {
   jungleriver: ['O(S)=O0*COS(2PI*S/L)', 'DU/DT+(U*N)U=CURL'],
   lagoon: ['IC=1/ABS(DET(J))', 'R(T)=R0(1+A*SIN(WT))'],
   waterfall: ['Y=H0-0.5*G*T^2', 'J0(KR)*EXP(-GT)'],
+  quarry: ['H=DH*FLOOR(H/DH)', '||NH||<=TAN(34)'],
 };
 
 const WEATHER_EQUATIONS: Record<TransientWeatherEvent, string[]> = {

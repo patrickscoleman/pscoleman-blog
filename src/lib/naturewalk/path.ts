@@ -62,6 +62,7 @@ export interface ForestPathData {
   jungleRiverCenter: THREE.Vector3;
   lagoonCenter: THREE.Vector3;
   waterfallCenter: THREE.Vector3;
+  quarryCenter: THREE.Vector3;
 }
 
 export function createForestPath(): ForestPathData {
@@ -156,6 +157,7 @@ export function createForestPath(): ForestPathData {
   const jungleRiverPt = zoneMidPt('jungleriver');
   const lagoonPt = zoneMidPt('lagoon');
   const waterfallPt = zoneMidPt('waterfall');
+  const quarryPt = zoneMidPt('quarry');
 
   const clearingAnchor = radialOut(clearingPt, -11);
   const lavaAnchor = radialOut(calderaPt, -7.5);
@@ -165,6 +167,7 @@ export function createForestPath(): ForestPathData {
   const oceanAnchor = radialOut(covePt, 22);
   const stacksAnchor = radialOut(seaStacksPt, 19);
   const waterfallAnchor = radialOut(waterfallPt, -13);
+  const quarryAnchor = radialOut(quarryPt, -11.5);
 
   const rawBiomeHeight = (x: number, z: number): number => {
     let h =
@@ -307,6 +310,12 @@ export function createForestPath(): ForestPathData {
       h -= Math.exp(-(dFalls * dFalls) / (16 * 16)) * 3.0;
     }
 
+    // Flooded Rock Quarry: sunken groundwater pit (-3.2m) surrounded by stepped cut benches
+    const dQuarry = Math.hypot(x - quarryAnchor.x, z - quarryAnchor.z);
+    if (dQuarry < 26) {
+      h -= Math.exp(-(dQuarry * dQuarry) / (17 * 17)) * 3.2;
+    }
+
     return h;
   };
 
@@ -359,9 +368,10 @@ export function createForestPath(): ForestPathData {
         .id;
     const trailW = getTrailWidthAt(x, z);
 
-    // Steep towering walls in Canyon, Peaks, Caldera, Watchers; drop-off sides on Cloud-Sea Overlook!
+    // Steep towering walls in Canyon, Quarry, Peaks, Caldera, Watchers; drop-off sides on Cloud-Sea Overlook!
     if (
       (id === 'canyon' ||
+        id === 'quarry' ||
         id === 'peaks' ||
         id === 'caldera' ||
         id === 'watchers') &&
@@ -374,12 +384,23 @@ export function createForestPath(): ForestPathData {
       const lift =
         id === 'canyon'
           ? 6.5
-          : id === 'peaks'
-            ? 5.2
-            : id === 'caldera'
-              ? 3.8
-              : 2.6;
-      h += bank * lift;
+          : id === 'quarry'
+            ? 6.2
+            : id === 'peaks'
+              ? 5.2
+              : id === 'caldera'
+                ? 3.8
+                : 2.6;
+      if (id === 'quarry') {
+        // Stepped cut-stone quarry benches: H = dh * floor(h / dh)
+        const rawLift = bank * lift;
+        const stepH = 1.55;
+        const quant = Math.floor(rawLift / stepH) * stepH;
+        const frac = (rawLift - quant) / stepH;
+        h += quant + Math.pow(frac, 4.0) * stepH;
+      } else {
+        h += bank * lift;
+      }
     } else if (id === 'cloudsea' && dist > trailW * 0.9 && dist < 28) {
       const drop = THREE.MathUtils.clamp((dist - trailW * 0.9) / 12.0, 0, 1);
       h -= drop * 6.5;
@@ -452,5 +473,6 @@ export function createForestPath(): ForestPathData {
     ),
     lagoonCenter: new THREE.Vector3(lagoonPt.x, -0.85, lagoonPt.z),
     waterfallCenter: mkAnchor(waterfallAnchor, 0.35),
+    quarryCenter: mkAnchor(quarryAnchor, 0.45),
   };
 }

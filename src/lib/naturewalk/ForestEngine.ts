@@ -59,6 +59,7 @@ function getZoneScriptBank(zone: ForestZone): number {
       return 5; // Braille stipple & Nordic Runes (24 steps)
     case 'canyon':
     case 'springs':
+    case 'quarry':
       return 6; // Calligraphic & structural strokes (24 steps)
     default:
       return 0;

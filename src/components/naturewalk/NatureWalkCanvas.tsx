@@ -437,14 +437,27 @@ export function NatureWalkCanvas() {
         className={`nw-entry-overlay${entered ? ' nw-entry-overlay--hidden' : ''}`}
         aria-hidden={entered}
       >
-        <button
-          type="button"
-          className="nw-entry-exit"
-          tabIndex={entered ? -1 : 0}
-          onClick={handleExitToArt}
-        >
-          ← ART
-        </button>
+        <div className="nw-entry-nav">
+          <button
+            type="button"
+            className="nw-entry-exit"
+            tabIndex={entered ? -1 : 0}
+            onClick={(e) => {
+              e.stopPropagation();
+              router.push('/art/naturewalk/info');
+            }}
+          >
+            FIELD GUIDE
+          </button>
+          <button
+            type="button"
+            className="nw-entry-exit"
+            tabIndex={entered ? -1 : 0}
+            onClick={handleExitToArt}
+          >
+            ← ART
+          </button>
+        </div>
 
         <div className="nw-entry-card">
           <div className="nw-entry-title">NATURE WALK</div>

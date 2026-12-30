@@ -369,6 +369,7 @@ export class EcologicalInteractionsSystem {
       pathData.lagoonCenter,
       pathData.jungleRiverCenter,
       pathData.waterfallCenter,
+      pathData.quarryCenter,
     ];
     for (let i = 0; i < 18; i++) {
       const morph = morphColors[i % morphColors.length];
@@ -591,6 +592,7 @@ export class EcologicalInteractionsSystem {
       pathData.willowCenter,
       pathData.jungleRiverCenter,
       pathData.waterfallCenter,
+      pathData.quarryCenter,
     ];
     for (let i = 0; i < 6; i++) {
       const wc = kfWaterCenters[i % kfWaterCenters.length];
@@ -663,6 +665,7 @@ export class EcologicalInteractionsSystem {
       'peaks',
       'cloudsea',
       'clearing',
+      'quarry',
     ];
     for (let i = 0; i < 5; i++) {
       const center = zonePt(hawkZones[i % hawkZones.length], 0.45, 0);

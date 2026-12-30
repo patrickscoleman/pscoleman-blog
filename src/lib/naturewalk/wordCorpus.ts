@@ -487,6 +487,21 @@ export const BIOME_CORPUS: Record<
       trembling-stone white-curtain hidden-behind-falls
     `),
   },
+  quarry: {
+    calm: words(`
+      cut-slate granite-bench flooded-pit mineral-teal
+      talus-scree cliff-birch hanging-ivy iron-winch
+      drill-scarred-wall still-quarry-pool echo-off-stone
+      wet-slate-sheen reclaimed-stone mossy-ledge
+      moonlit-excavation quiet-basin
+    `),
+    eerie: words(`
+      abandoned-derrick drowned-machinery sheer-cut-drop
+      deep-mineral-water echoing-drip fractured-joint
+      unseen-depth cold-slate-wall hollow-workings
+      stone-memory silent-pit
+    `),
+  },
 };
 
 export const SITUATIONAL_WEATHER_CORPUS: Record<string, string[]> = {
@@ -707,6 +722,11 @@ export const HAIKU_TORIAWASE_PAIRS: Partial<
   saltflats: [
     ['SALT-CRUST HUMMING', 'STARS UNDER BOTH FEET'],
     ['NO HORIZON LINE', 'MOON WALKS BESIDE YOU'],
+  ],
+  quarry: [
+    ['CUT SLATE BENCHES', 'GREEN WATER FILLS THE PIT'],
+    ['IRON WINCH IN IVY', 'HAWK CIRCLES THE RIM'],
+    ['FERN IN BLASTED STONE', 'DRIP ECHOES TWICE'],
   ],
   birch: [
     ['PALE SILVER TRUNKS', 'ONE GOLD LEAF SPINS'],
