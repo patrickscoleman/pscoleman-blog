@@ -1489,13 +1489,13 @@ export function createBambooClusterGeometry(seed = 601): THREE.BufferGeometry {
   const rng = createRng(seed);
   const parts: THREE.BufferGeometry[] = [];
   const palette = [
-    new THREE.Color(0x74d88c),
-    new THREE.Color(0xa6d872),
-    new THREE.Color(0x52a874),
-    new THREE.Color(0xb8a85c),
+    new THREE.Color(0x449a68),
+    new THREE.Color(0x64b87c),
+    new THREE.Color(0x327c54),
+    new THREE.Color(0x7cc892),
   ];
-  const nodeCol = new THREE.Color(0x162418);
-  const leafCol = new THREE.Color(0x66c27c);
+  const nodeCol = new THREE.Color(0x0c1810);
+  const leafCol = new THREE.Color(0x4aa86c);
 
   const colorize = (geo: THREE.BufferGeometry, col: THREE.Color) => {
     const count = geo.attributes.position.count;
@@ -1509,7 +1509,7 @@ export function createBambooClusterGeometry(seed = 601): THREE.BufferGeometry {
     return geo;
   };
 
-  for (let s = 0; s < 4; s++) {
+  for (let s = 0; s < 3; s++) {
     const ox = (rng() - 0.5) * 1.9;
     const oz = (rng() - 0.5) * 1.9;
     const totalH = 9.5 + rng() * 5.8;

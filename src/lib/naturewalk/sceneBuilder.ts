@@ -1029,47 +1029,47 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     };
   };
 
-  // Bamboo Hollow: 2 distinct Euler-Bernoulli curved bamboo archetypes + GPU wind + glowing lanterns!
+  // Bamboo Hollow: Open, legible moonlit jade culms with crisp negative space & intimate paper lanterns
   const bambooGeoA = track(createBambooClusterGeometry(601));
   const bambooGeoB = track(createBambooClusterGeometry(613));
   const bambooMat = track(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.45,
-      emissive: 0x1e4e2c,
-      emissiveIntensity: 0.55,
+      roughness: 0.55,
+      emissive: 0x091a10,
+      emissiveIntensity: 0.22,
     }),
   );
   applyGpuWind(bambooMat, 0.022);
-  const bambooMeshA = new THREE.InstancedMesh(bambooGeoA, bambooMat, 80);
-  const bambooMeshB = new THREE.InstancedMesh(bambooGeoB, bambooMat, 80);
+  const bambooMeshA = new THREE.InstancedMesh(bambooGeoA, bambooMat, 38);
+  const bambooMeshB = new THREE.InstancedMesh(bambooGeoB, bambooMat, 38);
   bambooMeshA.castShadow = true;
   bambooMeshA.receiveShadow = true;
   bambooMeshB.castShadow = true;
   bambooMeshB.receiveShadow = true;
   let bmA = 0,
     bmB = 0;
-  for (let i = 0; i < 480 && bmA + bmB < 160; i++) {
-    const t = zoneT('bamboo', 0.01 + rng() * 0.98);
+  for (let i = 0; i < 320 && bmA + bmB < 76; i++) {
+    const t = zoneT('bamboo', 0.02 + rng() * 0.96);
     const pt = pathData.curve.getPointAt(t);
     const tang = pathData.curve.getTangentAt(t).normalize();
     const rt = new THREE.Vector3(-tang.z, 0, tang.x).normalize();
     const side = i % 2 === 0 ? -1 : 1;
-    const lat = 2.4 + rng() * 8.5;
-    const bx = pt.x + rt.x * side * lat + (rng() - 0.5) * 2.0;
-    const bz = pt.z + rt.z * side * lat + (rng() - 0.5) * 2.0;
-    if (pathData.getDistanceToPath(bx, bz) < 2.2) continue;
+    const lat = 3.2 + rng() * 11.5;
+    const bx = pt.x + rt.x * side * lat + (rng() - 0.5) * 2.4;
+    const bz = pt.z + rt.z * side * lat + (rng() - 0.5) * 2.4;
+    if (pathData.getDistanceToPath(bx, bz) < 2.8) continue;
     dummy.position.set(bx, pathData.getTerrainHeight(bx, bz) - 0.1, bz);
     dummy.scale.set(
-      0.88 + rng() * 0.42,
-      0.92 + rng() * 0.58,
-      0.88 + rng() * 0.42,
+      0.85 + rng() * 0.35,
+      0.92 + rng() * 0.52,
+      0.85 + rng() * 0.35,
     );
     dummy.rotation.set(0, rng() * Math.PI * 2, 0);
     dummy.updateMatrix();
-    if ((bmA + bmB) % 2 === 0 && bmA < 80)
+    if ((bmA + bmB) % 2 === 0 && bmA < 38)
       bambooMeshA.setMatrixAt(bmA++, dummy.matrix);
-    else if (bmB < 80) bambooMeshB.setMatrixAt(bmB++, dummy.matrix);
+    else if (bmB < 38) bambooMeshB.setMatrixAt(bmB++, dummy.matrix);
   }
   bambooMeshA.count = bmA;
   bambooMeshB.count = bmB;
@@ -1077,24 +1077,24 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   bambooMeshB.instanceMatrix.needsUpdate = true;
   scene.add(bambooMeshA, bambooMeshB);
 
-  // Visible glowing warm amber paper-lantern orbs + generous warm pools along Bamboo Hollow!
-  const bambooLanternGeo = track(new THREE.SphereGeometry(0.38, 10, 8));
+  // Intimate warm amber paper-lantern orbs with localized pools (never flooding the grove yellow!)
+  const bambooLanternGeo = track(new THREE.SphereGeometry(0.28, 10, 8));
   const bambooLanternMat = track(
-    new THREE.MeshBasicMaterial({ color: 0xffd880 }),
+    new THREE.MeshBasicMaterial({ color: 0xffd680 }),
   );
-  for (let l = 0; l < 8; l++) {
-    const t = zoneT('bamboo', 0.08 + l * 0.12);
+  for (let l = 0; l < 5; l++) {
+    const t = zoneT('bamboo', 0.1 + l * 0.19);
     const lpt = pathData.curve.getPointAt(t);
     const tang = pathData.curve.getTangentAt(t).normalize();
     const rt = new THREE.Vector3(-tang.z, 0, tang.x).normalize();
     const side = l % 2 === 0 ? 1 : -1;
-    const lx = lpt.x + rt.x * side * 3.1;
-    const lz = lpt.z + rt.z * side * 3.1;
-    const ly = pathData.getTerrainHeight(lx, lz) + 3.2;
+    const lx = lpt.x + rt.x * side * 3.4;
+    const lz = lpt.z + rt.z * side * 3.4;
+    const ly = pathData.getTerrainHeight(lx, lz) + 3.0;
     const orb = new THREE.Mesh(bambooLanternGeo, bambooLanternMat);
     orb.position.set(lx, ly, lz);
     scene.add(orb);
-    const lantern = new THREE.PointLight(0xffbe52, 95, 36, 1.25);
+    const lantern = new THREE.PointLight(0xffc86a, 22, 14, 1.6);
     lantern.position.set(lx, ly, lz);
     scene.add(lantern);
   }

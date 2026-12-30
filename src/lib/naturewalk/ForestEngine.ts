@@ -541,7 +541,7 @@ export class ForestEngine {
     if (!force && this.elapsed - this.lastHudEmit < 0.16) return;
     this.lastHudEmit = this.elapsed;
 
-    const zone = this.pathData.getZoneAtProgress(this.progress);
+    const zone = this.pathData.getZoneAtProgress(this.progress + 0.009);
     this.onHudUpdate({
       isPlaying: this.isPlaying,
       zone: zone.id,
@@ -661,7 +661,7 @@ export class ForestEngine {
       0,
       1,
     );
-    const zone = this.pathData.getZoneAtProgress(this.progress);
+    const zone = this.pathData.getZoneAtProgress(this.progress + 0.009);
     const weatherDef = WEATHER_MOODS[this.weather];
     const effectiveUnease = THREE.MathUtils.clamp(
       BASE_UNEASE + zone.uneaseBias * 0.42 + edgeFactor * 0.22,
