@@ -561,6 +561,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     }),
   );
   const horizonRing = new THREE.Mesh(horizonGeo, horizonMat);
+  horizonRing.position.y = -3.5;
   scene.add(horizonRing);
 
   // --- 28-BIOME FRACTAL TERRAIN WITH NATURAL ECOTONE BLENDING ---
@@ -2744,14 +2745,14 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     iceHaloMesh.lookAt(cameraPos);
     iceHaloMesh.rotation.z = elapsed * 0.04;
 
-    // Follow-camera moon shadow frustum + biome-tinted rim-light contrast floor
+    // Follow-camera moon shadow frustum + stronger 3D key-to-fill lighting contrast ratio!
     const cloudVeil = 0.5 + 0.5 * fbm2D(elapsed * 0.038, 2.7, 3);
-    moonLight.intensity = 2.45 + cloudVeil * 0.85;
-    hemiLight.intensity = 1.62 + cloudVeil * 0.28;
+    moonLight.intensity = 3.15 + cloudVeil * 0.95;
+    hemiLight.intensity = 1.18 + cloudVeil * 0.22;
     rimLight.color
       .set(zMeta.mapColorAccent)
       .lerp(new THREE.Color(0xd8eef8), 0.45);
-    rimLight.intensity = 1.65;
+    rimLight.intensity = 1.75;
     moonLight.position.set(
       cameraPos.x + 38,
       cameraPos.y + 62,

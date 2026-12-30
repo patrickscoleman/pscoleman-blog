@@ -337,14 +337,24 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     return (2.0 * uCamNear * uCamFar) / max(0.0001, uCamFar + uCamNear - z * (uCamFar - uCamNear));
   }
 
+  // ACES Filmic HDR Tone Mapping (rolls incandescent HDR light cores smoothly into white-gold!)
+  vec3 acesFilm(vec3 x) {
+    float a = 2.51;
+    float b = 0.03;
+    float c = 2.43;
+    float d = 0.59;
+    float e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+  }
+
   vec3 gradeOrganicColor(vec3 rgb, float targetLum) {
     float l = max(0.001, dot(rgb, vec3(0.299, 0.587, 0.114)));
     // Richer organic chromatic separation so foliage, bark, water, stone, wildlife & fire read unmistakably
-    vec3 chroma = mix(vec3(l), rgb, 1.62);
+    vec3 chroma = mix(vec3(l), rgb, 1.66);
     vec3 scaled = chroma * (targetLum / l) * vec3(1.01, 1.04, 1.06);
     // Subtle cool-shadow / warm-highlight tonal depth while preserving nocturnal atmosphere
-    vec3 tonal = mix(scaled * vec3(0.90, 0.98, 1.12), scaled * vec3(1.06, 1.03, 0.98), smoothstep(0.18, 0.72, targetLum));
-    return mix(uColorBg, clamp(tonal, 0.0, 1.0), smoothstep(0.025, 0.18, targetLum));
+    vec3 tonal = mix(scaled * vec3(0.88, 0.97, 1.14), scaled * vec3(1.08, 1.04, 0.97), smoothstep(0.18, 0.78, targetLum));
+    return mix(uColorBg, clamp(tonal, 0.0, 1.0), smoothstep(0.025, 0.16, targetLum));
   }
 
   // Subtle hue skew so local word color feels harmoniously "just slightly off"
@@ -486,13 +496,31 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     }
     sampleUv = clamp(sampleUv, 0.002, 0.998);
 
-    // 4-tap directional sampling on the temporally smoothed scene + hardware depth silhouette buffer
+    // 4-tap directional sampling on the temporally smoothed HDR scene + 8-tap selective HDR corona bloom!
     vec2 tap = (cellSize * 0.36) / uResolution;
     vec3 sL = texture2D(tScene, clamp(sampleUv + vec2(-tap.x, 0.0), 0.001, 0.999)).rgb;
     vec3 sR = texture2D(tScene, clamp(sampleUv + vec2( tap.x, 0.0), 0.001, 0.999)).rgb;
     vec3 sD = texture2D(tScene, clamp(sampleUv + vec2(0.0, -tap.y), 0.001, 0.999)).rgb;
     vec3 sU = texture2D(tScene, clamp(sampleUv + vec2(0.0,  tap.y), 0.001, 0.999)).rgb;
-    vec3 sceneRgb = (sL + sR + sD + sU) * 0.25;
+    vec3 hdrRgb = (sL + sR + sD + sU) * 0.25;
+
+    // Selective 8-tap HDR Corona Bloom: ONLY pixels > 1.0 (fire, lava, lanterns, moon, fireflies) emit light-spill!
+    vec2 bloomR = (cellSize * 2.15) / uResolution;
+    vec3 bSum = vec3(0.0);
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2( bloomR.x, 0.0), 0.001, 0.999)).rgb - 1.0);
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(-bloomR.x, 0.0), 0.001, 0.999)).rgb - 1.0);
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(0.0,  bloomR.y), 0.001, 0.999)).rgb - 1.0);
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(0.0, -bloomR.y), 0.001, 0.999)).rgb - 1.0);
+    vec2 bDiag = bloomR * 0.72;
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2( bDiag.x,  bDiag.y), 0.001, 0.999)).rgb - 1.0);
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(-bDiag.x,  bDiag.y), 0.001, 0.999)).rgb - 1.0);
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2( bDiag.x, -bDiag.y), 0.001, 0.999)).rgb - 1.0);
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(-bDiag.x, -bDiag.y), 0.001, 0.999)).rgb - 1.0);
+    vec3 hdrCorona = (bSum * 0.125) * 0.58;
+
+    vec3 combinedHdr = hdrRgb + hdrCorona;
+    vec3 sceneRgb = acesFilm(combinedHdr * 1.05);
+    float hdrExcess = max(0.0, dot(combinedHdr, vec3(0.299, 0.587, 0.114)) - 0.85);
 
     // Zero-cost hardware DepthTexture silhouette & linear distance sampling
     vec2 dTap = (cellSize * 0.65) / uResolution;
@@ -546,9 +574,11 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     // Distant heat lightning sheet flash illuminating the upper horizon/sky from behind
     float lightningGlow = uLightningFlash * smoothstep(0.32, 0.92, cellCenterUv.y) * 0.42;
 
-    // Balanced nocturnal visibility: preserves crisp dark empty sky while letting shadowed details pop
-    float combined = lum + lanternBoost + mistLift + musicRipple + weatherGlow + lightningGlow;
-    float nocturnalLum = smoothstep(0.040, 0.53, combined);
+    // Expanded dynamic contrast range + filmic S-curve so lit vs shadowed faces of 3D objects read crisply!
+    float combined = lum + lanternBoost + mistLift + musicRipple + weatherGlow + lightningGlow + hdrExcess * 0.42;
+    float linearRange = smoothstep(0.055, 0.82, combined);
+    float sCurve = linearRange * linearRange * (3.0 - 2.0 * linearRange);
+    float nocturnalLum = mix(linearRange, sCurve, 0.46);
 
     // Seamless dither-pattern morphing: Bayer 4x4 <-> diagonal ink crosshatch <-> organic stipple
     // Anchored to rawCell so the dither fabric stays completely stationary during content slides

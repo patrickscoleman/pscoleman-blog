@@ -246,9 +246,12 @@ export class ForestEngine {
     // 60 FPS Overhaul: render 3D scene & temporal blend at 0.5x CSS resolution (8x-16x fewer fragments on Retina!)
     const rtW = Math.max(2, Math.floor(width * 0.55));
     const rtH = Math.max(2, Math.floor(height * 0.55));
+    const isWebGL2 = this.renderer.capabilities.isWebGL2;
     const rtOpts: THREE.RenderTargetOptions = {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
+      // True 16-bit HalfFloat HDR render targets so emissive light sources exceed 1.0 cleanly!
+      type: isWebGL2 ? THREE.HalfFloatType : THREE.UnsignedByteType,
     };
     const sceneDepthTex = new THREE.DepthTexture(rtW, rtH);
     sceneDepthTex.type = THREE.UnsignedIntType;
@@ -759,14 +762,16 @@ export class ForestEngine {
     const yawAngle = easeX * (78 * (Math.PI / 180));
     const gradePitch =
       Math.atan2(this.lookAheadPos.y - this.camPos.y, 18.0) * 0.45;
+    // Lower golden-ratio horizon framing (+7 deg desktop, +11 deg portrait mobile) for more canopy & sky!
+    const neutralHorizonLift = (this.isCompact ? 11.0 : 7.0) * (Math.PI / 180);
     const mousePitch =
       easeY >= 0
-        ? easeY * (62 * (Math.PI / 180))
-        : easeY * (32 * (Math.PI / 180));
+        ? easeY * (56 * (Math.PI / 180))
+        : easeY * (38 * (Math.PI / 180));
     const pitchAngle = THREE.MathUtils.clamp(
-      gradePitch + mousePitch,
-      -0.7,
-      1.2,
+      neutralHorizonLift + gradePitch + mousePitch,
+      -0.65,
+      1.25,
     );
 
     this.baseFwdTmp.copy(this.tangent).setY(0).normalize();
