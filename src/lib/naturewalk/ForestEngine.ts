@@ -101,8 +101,9 @@ export class ForestEngine {
   private elapsed = 0;
 
   // Walk & generative loop state
-  private isPlaying = true;
-  private speedEase = 1;
+  private hasEntered = false;
+  private isPlaying = false;
+  private speedEase = 0;
   private progress = 0.02;
   private loopCount = 0;
   private nameSeed = Math.floor(Math.random() * 99991);
@@ -158,7 +159,7 @@ export class ForestEngine {
   private hudHover: HudHoverTarget = null;
   private mapOpen = false;
   private zenFullscreen = false;
-  private showInitialHint = true;
+  private showInitialHint = false;
   private isCompact = false;
   private isMobileGpu = false;
   private hudCellCss = HUD_CELL_CSS_DESKTOP;
@@ -314,7 +315,8 @@ export class ForestEngine {
 
     this.lastTime = performance.now();
     this.emitHud(true);
-    this.loop(this.lastTime);
+    // Render one serene still ASCII frame at the threshold without starting animation or audio
+    this.renderFrame(0.016);
   }
 
   private syncWordGridSize() {
@@ -356,7 +358,26 @@ export class ForestEngine {
     this.safeAreaTopPx = Math.max(0, px);
   }
 
+  enterWalk(withSound: boolean) {
+    if (this.hasEntered || this.disposed) return;
+    this.hasEntered = true;
+    this.isPlaying = true;
+    this.soundEnabled = withSound;
+    this.audio.setEnabled(withSound);
+    if (withSound) {
+      this.soundActive = this.audio.unlock();
+      this.audio.triggerThresholdChime();
+    } else {
+      this.soundActive = false;
+    }
+    this.triggerWorldRipple(0.0085, 3.2);
+    this.emitHud(true);
+    this.lastTime = performance.now();
+    this.rafId = requestAnimationFrame(this.loop);
+  }
+
   unlockAudio() {
+    if (!this.hasEntered) return;
     if (this.soundEnabled && !this.soundActive) {
       this.soundActive = this.audio.unlock();
       this.emitHud(true);
@@ -510,6 +531,9 @@ export class ForestEngine {
     this.postMaterial.uniforms.uCellSize.value = this.cellSizeCss * dpr;
     this.syncWordGridSize();
     this.syncHudGridSize();
+    if (!this.hasEntered) {
+      this.renderFrame(0.001);
+    }
   }
 
   private emitHud(force = false) {
@@ -541,11 +565,15 @@ export class ForestEngine {
   }
 
   private loop = (now: number) => {
-    if (this.disposed) return;
+    if (this.disposed || !this.hasEntered) return;
     this.rafId = requestAnimationFrame(this.loop);
 
     const delta = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
+    this.renderFrame(delta);
+  };
+
+  private renderFrame(delta: number) {
     this.elapsed += delta;
 
     // 1. Brief 0.25s post-arrival shimmer fade after instant map teleport
@@ -1180,26 +1208,28 @@ export class ForestEngine {
       }
     }
 
-    // Update integrated 1:1 WebGL ASCII-Layer HUD DataTexture (diff-cached: zero GPU upload when unchanged!)
-    const topRowOffset = Math.round(this.safeAreaTopPx / this.hudCellCss);
-    this.hudGrid.update({
-      isPlaying: this.isPlaying,
-      mapOpen: this.mapOpen,
-      zenFullscreen: this.zenFullscreen,
-      compact: this.isCompact,
-      topRowOffset,
-      zoneLabel: getProceduralZoneName(zone.id, this.nameSeed),
-      loopCount: this.loopCount + 1,
-      weatherLabel: weatherDef.label,
-      formulas: this.hudFormulas,
-      musicLine: this.musicLine,
-      streamLine: this.streamLine,
-      soundEnabled: this.soundEnabled,
-      soundActive: this.soundActive,
-      beatPulse: audioMetrics.beatPulse,
-      hoverTarget: this.hudHover,
-      showInitialHint: this.showInitialHint,
-    });
+    // Update integrated 1:1 WebGL ASCII-Layer HUD DataTexture (only once user crosses the entry threshold!)
+    if (this.hasEntered) {
+      const topRowOffset = Math.round(this.safeAreaTopPx / this.hudCellCss);
+      this.hudGrid.update({
+        isPlaying: this.isPlaying,
+        mapOpen: this.mapOpen,
+        zenFullscreen: this.zenFullscreen,
+        compact: this.isCompact,
+        topRowOffset,
+        zoneLabel: getProceduralZoneName(zone.id, this.nameSeed),
+        loopCount: this.loopCount + 1,
+        weatherLabel: weatherDef.label,
+        formulas: this.hudFormulas,
+        musicLine: this.musicLine,
+        streamLine: this.streamLine,
+        soundEnabled: this.soundEnabled,
+        soundActive: this.soundActive,
+        beatPulse: audioMetrics.beatPulse,
+        hoverTarget: this.hudHover,
+        showInitialHint: this.showInitialHint,
+      });
+    }
 
     // V19: Occasional restrained concentric pre-ASCII 3D world ripple (~every 26-42s)
     this.rippleCooldown -= delta;
@@ -1294,7 +1324,7 @@ export class ForestEngine {
     this.renderer.render(this.postScene, this.postCamera);
 
     this.emitHud();
-  };
+  }
 
   dispose() {
     this.disposed = true;

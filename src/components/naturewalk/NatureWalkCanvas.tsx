@@ -55,6 +55,7 @@ export function NatureWalkCanvas() {
   } | null>(null);
 
   const [hud, setHud] = useState<ForestHudState>(INITIAL_HUD);
+  const [entered, setEntered] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const [zenFullscreen, setZenFullscreen] = useState(false);
   const [mapSeed, setMapSeed] = useState(1);
@@ -185,11 +186,22 @@ export function NatureWalkCanvas() {
     });
   }, []);
 
+  const handleEnterWalk = useCallback(
+    (withSound: boolean, e?: React.MouseEvent) => {
+      e?.stopPropagation();
+      if (entered) return;
+      lastTouchEndRef.current = performance.now();
+      setEntered(true);
+      engineRef.current?.enterWalk(withSound);
+    },
+    [entered],
+  );
+
   const handleTogglePlay = useCallback(() => {
-    if (mapOpen) return;
+    if (!entered || mapOpen) return;
     engineRef.current?.setShowInitialHint(false);
     engineRef.current?.togglePlay();
-  }, [mapOpen]);
+  }, [entered, mapOpen]);
 
   const handleToggleSound = useCallback((e?: React.MouseEvent) => {
     e?.stopPropagation();
@@ -225,6 +237,15 @@ export function NatureWalkCanvas() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!entered) {
+        if (e.code === 'Space' || e.key === 'Enter') {
+          e.preventDefault();
+          handleEnterWalk(true);
+        } else if (e.key === 'Escape') {
+          router.push('/art');
+        }
+        return;
+      }
       if (e.code === 'Space') {
         e.preventDefault();
         if (!mapOpen) {
@@ -251,10 +272,18 @@ export function NatureWalkCanvas() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleToggleFullscreen, handleToggleMap, mapOpen, router, zenFullscreen]);
+  }, [
+    entered,
+    handleEnterWalk,
+    handleToggleFullscreen,
+    handleToggleMap,
+    mapOpen,
+    router,
+    zenFullscreen,
+  ]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (mapOpen) return;
+    if (!entered || mapOpen) return;
     engineRef.current?.unlockAudio();
     if (e.pointerType === 'touch') {
       touchRef.current = {
@@ -270,7 +299,7 @@ export function NatureWalkCanvas() {
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (mapOpen) return;
+    if (!entered || mapOpen) return;
     if (e.pointerType === 'touch') {
       const t = touchRef.current;
       if (!t || t.id !== e.pointerId) return;
@@ -293,7 +322,7 @@ export function NatureWalkCanvas() {
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (mapOpen) return;
+    if (!entered || mapOpen) return;
     if (e.pointerType === 'touch') {
       engineRef.current?.unlockAudio();
       lastTouchEndRef.current = performance.now();
@@ -389,11 +418,12 @@ export function NatureWalkCanvas() {
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && !mapOpen) {
+        if (e.key === 'Enter' && entered && !mapOpen) {
           handleTogglePlay();
         }
       }}
       onClick={(e) => {
+        if (!entered) return;
         // Ignore synthetic click events fired after touch pointerUp on iOS Safari / Android
         if (performance.now() - lastTouchEndRef.current < 500) return;
         if ((e.nativeEvent as PointerEvent).pointerType === 'touch') return;
@@ -403,7 +433,44 @@ export function NatureWalkCanvas() {
     >
       <canvas ref={canvasRef} className="nw-canvas" />
 
-      {!zenFullscreen && (
+      <div
+        className={`nw-entry-overlay${entered ? ' nw-entry-overlay--hidden' : ''}`}
+        aria-hidden={entered}
+      >
+        <button
+          type="button"
+          className="nw-entry-exit"
+          tabIndex={entered ? -1 : 0}
+          onClick={handleExitToArt}
+        >
+          ← ART
+        </button>
+
+        <div className="nw-entry-card">
+          <div className="nw-entry-title">NATURE WALK</div>
+          <div className="nw-entry-subtitle">
+            {hud.zoneLabel} · SOUND RECOMMENDED
+          </div>
+          <button
+            type="button"
+            className="nw-entry-btn"
+            tabIndex={entered ? -1 : 0}
+            onClick={(e) => handleEnterWalk(true, e)}
+          >
+            [ ENTER WITH SOUND ]
+          </button>
+          <button
+            type="button"
+            className="nw-entry-silent"
+            tabIndex={entered ? -1 : 0}
+            onClick={(e) => handleEnterWalk(false, e)}
+          >
+            enter silently
+          </button>
+        </div>
+      </div>
+
+      {entered && !zenFullscreen && (
         <>
           <button
             type="button"
@@ -447,27 +514,29 @@ export function NatureWalkCanvas() {
         </>
       )}
 
-      <button
-        type="button"
-        aria-label={zenFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-        onClick={handleToggleFullscreen}
-        onPointerDown={(e) => e.stopPropagation()}
-        onMouseEnter={() => engineRef.current?.setHudHover('full')}
-        onMouseLeave={() => engineRef.current?.setHudHover(null)}
-        onFocus={() => engineRef.current?.setHudHover('full')}
-        onBlur={() => engineRef.current?.setHudHover(null)}
-        style={{
-          top: `${hitTop}px`,
-          right: `${fullRight}px`,
-          width: `${fullWidth}px`,
-          height: `${hitHeight}px`,
-        }}
-        className="nw-hitbox"
-      >
-        {fullLabel}
-      </button>
+      {entered && (
+        <button
+          type="button"
+          aria-label={zenFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+          onClick={handleToggleFullscreen}
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseEnter={() => engineRef.current?.setHudHover('full')}
+          onMouseLeave={() => engineRef.current?.setHudHover(null)}
+          onFocus={() => engineRef.current?.setHudHover('full')}
+          onBlur={() => engineRef.current?.setHudHover(null)}
+          style={{
+            top: `${hitTop}px`,
+            right: `${fullRight}px`,
+            width: `${fullWidth}px`,
+            height: `${hitHeight}px`,
+          }}
+          className="nw-hitbox"
+        >
+          {fullLabel}
+        </button>
+      )}
 
-      {!zenFullscreen && (
+      {entered && !zenFullscreen && (
         <button
           type="button"
           aria-label="Back to Art index"
