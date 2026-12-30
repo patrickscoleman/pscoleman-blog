@@ -459,12 +459,16 @@ export function NatureWalkCanvas() {
           tabIndex={entered ? -1 : 0}
           onClick={handleExitToArt}
         >
-          ← ART
+          [ ART ]
         </button>
 
         <div className="nw-entry-card">
-          <div className="nw-entry-title">NATURE WALK</div>
-          <div className="nw-entry-subtitle">SOUND RECOMMENDED</div>
+          <div className="nw-entry-title">
+            <span className="nw-entry-beacon" aria-hidden="true">
+              ●
+            </span>{' '}
+            NATURE WALK
+          </div>
           <button
             type="button"
             className="nw-entry-btn"
@@ -479,7 +483,7 @@ export function NatureWalkCanvas() {
             tabIndex={entered ? -1 : 0}
             onClick={(e) => handleEnterWalk(false, e)}
           >
-            enter silently
+            [ ENTER SILENTLY ]
           </button>
         </div>
       </div>
