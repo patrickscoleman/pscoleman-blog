@@ -18,6 +18,7 @@ export interface HudRenderInput {
   zenFullscreen: boolean;
   compact: boolean;
   topRowOffset: number;
+  bottomRowOffset: number;
   zoneLabel: string;
   loopCount: number;
   weatherLabel: string;
@@ -236,6 +237,7 @@ export class HudGrid {
       input.compact ? 1 : 0,
       input.zenFullscreen ? 1 : 0,
       input.topRowOffset,
+      input.bottomRowOffset,
       input.isPlaying ? 1 : 0,
       input.mapOpen ? 1 : 0,
       input.zoneLabel,
@@ -378,55 +380,50 @@ export class HudGrid {
       this.setWash(curX, topRow, 108);
     }
 
-    let row = topRow + 1;
-    if (input.compact) {
-      // Compact mobile subtitle on row 2: LOOP 01 · WEATHER
-      this.writeText(
-        marginX + 1,
-        row,
-        `L${String(input.loopCount).padStart(2, '0')} · ${input.weatherLabel}`,
-        ROLE_META,
-        maxBodyCol,
-        210,
-      );
-      row++;
-    }
-
+    // Bottom telemetry dock (anchored above mobile safe-area-inset-bottom so top bar stays razor-clean!)
     const eqLimit = input.compact ? 2 : 4;
     const eqCount = Math.min(eqLimit, Math.max(1, input.formulas.length));
+    const lines: { text: string; role: number; alpha: number }[] = [];
+
+    if (input.compact) {
+      lines.push({
+        text: `L${String(input.loopCount).padStart(2, '0')} · ${input.weatherLabel}`,
+        role: ROLE_META,
+        alpha: 215,
+      });
+    }
     for (let i = 0; i < eqCount; i++) {
       const prefix = `ƒ${SUBSCRIPTS[i] ?? String(i + 1)} `;
-      this.writeText(
-        marginX + 1,
-        row,
-        prefix + input.formulas[i],
-        ROLE_FORMULA,
-        maxBodyCol,
-        226 - i * 8,
-      );
-      row++;
+      lines.push({
+        text: prefix + input.formulas[i],
+        role: ROLE_FORMULA,
+        alpha: 228 - i * 8,
+      });
     }
+    lines.push({
+      text: `♪ ${input.musicLine}`,
+      role: ROLE_MUSIC,
+      alpha: 212,
+    });
+    lines.push({
+      text: `> ${input.streamLine}`,
+      role: ROLE_CODE,
+      alpha: 198,
+    });
 
-    if (row < this.height - 4) {
+    const bottomMargin = Math.max(1, Math.min(7, 1 + input.bottomRowOffset));
+    const bottomRow = Math.max(topRow + 3, this.height - 1 - bottomMargin);
+    const startRow = Math.max(topRow + 2, bottomRow - lines.length + 1);
+    for (let i = 0; i < lines.length; i++) {
+      const r = startRow + i;
+      if (r >= this.height) break;
       this.writeText(
-        marginX + 1,
-        row,
-        `♪ ${input.musicLine}`,
-        ROLE_MUSIC,
+        marginX,
+        r,
+        lines[i].text,
+        lines[i].role,
         maxBodyCol,
-        206,
-      );
-      row++;
-    }
-
-    if (!input.compact && row < this.height - 3) {
-      this.writeText(
-        marginX + 1,
-        row,
-        `> ${input.streamLine}`,
-        ROLE_CODE,
-        maxBodyCol,
-        192,
+        lines[i].alpha,
       );
     }
 
@@ -448,13 +445,13 @@ export class HudGrid {
       input.isPlaying &&
       input.showInitialHint &&
       !input.mapOpen &&
-      this.height > 12
+      startRow > topRow + 4
     ) {
       const hint = input.compact
         ? 'DRAG TO LOOK · TAP TO PAUSE'
         : 'CLICK TO PAUSE · [G] MAP · [M] SOUND';
       const hCol = Math.max(1, Math.floor((this.width - hint.length) * 0.5));
-      const hRow = this.height - (input.compact ? 4 : 3);
+      const hRow = Math.max(topRow + 3, startRow - 2);
       this.writeText(hCol, hRow, hint, ROLE_META, this.width - 1, 200);
     }
 

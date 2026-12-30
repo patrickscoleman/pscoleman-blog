@@ -79,12 +79,14 @@ export function NatureWalkCanvas() {
     const measureSafeTop = () => {
       const probe = document.createElement('div');
       probe.style.cssText =
-        'position:fixed;top:0;left:0;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none;';
+        'position:fixed;top:0;left:0;height:env(safe-area-inset-top,0px);width:env(safe-area-inset-bottom,0px);visibility:hidden;pointer-events:none;';
       document.body.appendChild(probe);
-      const px = probe.getBoundingClientRect().height || 0;
+      const rect = probe.getBoundingClientRect();
+      const topPx = rect.height || 0;
+      const bottomPx = rect.width || 0;
       document.body.removeChild(probe);
-      setSafeTopPx(px);
-      engine?.setSafeAreaTop(px);
+      setSafeTopPx(topPx);
+      engine?.setSafeAreaTop(topPx, bottomPx);
     };
 
     const handleResize = () => {

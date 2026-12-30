@@ -165,6 +165,7 @@ export class ForestEngine {
   private isMobileGpu = false;
   private hudCellCss = HUD_CELL_CSS_DESKTOP;
   private safeAreaTopPx = 0;
+  private safeAreaBottomPx = 0;
   private musicLine = 'D MAJ9 · ENO[5.3∥7.9∥13.7s] · NO PERC · CLEAR';
   private formulaRotateTimer = 0;
   private formulaRotateIdx = 0;
@@ -360,8 +361,9 @@ export class ForestEngine {
     );
   }
 
-  setSafeAreaTop(px: number) {
+  setSafeAreaTop(px: number, bottomPx = 0) {
     this.safeAreaTopPx = Math.max(0, px);
+    this.safeAreaBottomPx = Math.max(0, bottomPx);
     if (!this.hasEntered && !this.disposed) {
       this.renderFrame(0.001);
     }
@@ -942,9 +944,9 @@ export class ForestEngine {
       onBirdCall: (kind) => this.audio.triggerDistantBirdCall(kind),
     });
 
-    // Assemble 2 to 4 simultaneous live math equations (f1..f4) for the integrated WebGL ASCII HUD!
+    // Rotate live math equations & telemetry briskly so bottom HUD feels continuously alive
     this.formulaRotateTimer += delta;
-    if (this.formulaRotateTimer >= 4.5) {
+    if (this.formulaRotateTimer >= 3.2) {
       this.formulaRotateTimer = 0;
       this.formulaRotateIdx++;
     }
@@ -1174,36 +1176,57 @@ export class ForestEngine {
       this.glitchActiveTime > 0 ? this.glitchKind : 'idle';
 
     this.streamModeTimer += delta;
-    if (this.streamModeTimer >= 5.5) {
+    if (this.streamModeTimer >= 3.4) {
       this.streamModeTimer = 0;
       this.streamModeIdx = (this.streamModeIdx + 1) % 4;
     }
 
+    const headingDeg =
+      ((Math.round(
+        (Math.atan2(this.camForward.x, -this.camForward.z) * 180) / Math.PI,
+      ) %
+        360) +
+        360) %
+      360;
+    const cardinals = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    const cardinal = cardinals[Math.round(headingDeg / 45) % 8];
+    const hdgStr = `${String(headingDeg).padStart(3, '0')}°${cardinal}`;
+    const pulseBars = ['·', ':', '░', '▒'];
+    const pIdx = Math.min(3, Math.floor(audioMetrics.beatPulse * 4));
+    const bIdx = Math.min(3, Math.floor(audioMetrics.breathWave * 4));
+    const liveMusicLine = `${this.musicLine} · [${pulseBars[bIdx]}${pulseBars[pIdx]}${pulseBars[(pIdx + bIdx) >> 1]}]`;
+
     const coordStr = `pos=(${this.camPos.x.toFixed(1)}, ${this.camPos.y.toFixed(2)}, ${this.camPos.z.toFixed(1)})`;
     if (this.streamModeIdx === 0) {
-      this.streamLine = `const h = terrain.sample(${coordStr}); // biome="${zone.shortCode}" elev=${this.camPos.y >= 0 ? '+' : ''}${this.camPos.y.toFixed(2)}m slope=${slopeDeg >= 0 ? '+' : ''}${slopeDeg.toFixed(1)}°`;
+      this.streamLine = this.isCompact
+        ? `hdg=${hdgStr} elev=${this.camPos.y >= 0 ? '+' : ''}${this.camPos.y.toFixed(1)}m slope=${slopeDeg >= 0 ? '+' : ''}${slopeDeg.toFixed(1)}°`
+        : `terrain.sample(${coordStr}) | hdg=${hdgStr} elev=${this.camPos.y >= 0 ? '+' : ''}${this.camPos.y.toFixed(2)}m slope=${slopeDeg >= 0 ? '+' : ''}${slopeDeg.toFixed(1)}°`;
     } else if (this.streamModeIdx === 1) {
-      this.streamLine = `wind.ou(vx=${transientWeather.windX.toFixed(1)}, vz=${transientWeather.windZ.toFixed(1)}, |u|=${transientWeather.windSpeed.toFixed(1)}m/s) | weather.ctmc("${transientWeather.event}", vis=${visMeters}m)`;
+      this.streamLine = this.isCompact
+        ? `wind=${transientWeather.windSpeed.toFixed(1)}m/s ${transientWeather.event} vis=${visMeters}m`
+        : `wind.ou(vx=${transientWeather.windX.toFixed(1)}, vz=${transientWeather.windZ.toFixed(1)}, |u|=${transientWeather.windSpeed.toFixed(1)}m/s) | weather.ctmc("${transientWeather.event}", vis=${visMeters}m)`;
     } else if (this.streamModeIdx === 2) {
       const fluidSnippet =
         zone.id === 'caldera'
-          ? `flame.curlAdvect(T=1420K) + smoke.karman(bend=${(transientWeather.windX * 0.18).toFixed(2)}) | lava.bingham()`
-          : zone.id === 'cove'
+          ? `flame.curlAdvect(T=1420K) + smoke.karman(bend=${(transientWeather.windX * 0.18).toFixed(2)})`
+          : zone.id === 'cove' || zone.id === 'ocean'
             ? `ocean.gerstner(N=4, t=${this.elapsed.toFixed(1)}) | fresnel.schlick(F0=0.05)`
             : zone.id === 'bayou'
               ? `water.planarMirror(clipY=${this.camPos.y.toFixed(1)}) | moss.catenary()`
               : zone.id === 'steppe'
-                ? `campfire.curlAdvect(smoke=true) | horizon.ring(open=true)`
-                : `shadow.pcf(1024) | kuramoto.sync(K=0.45) | ${coordStr}`;
+                ? `campfire.curlAdvect(smoke=true) | hdg=${hdgStr}`
+                : `kuramoto.sync(K=0.45, t=${this.elapsed.toFixed(1)}) | hdg=${hdgStr}`;
       this.streamLine =
         fluidSnippet +
         (psychedelicStrength > 0.05
-          ? ` | sky.irid(${psychedelicStrength.toFixed(2)})`
+          ? ` | irid=${psychedelicStrength.toFixed(2)}`
           : anomalyVisible
-            ? ` | anomaly.phase(true)`
+            ? ` | anomaly=active`
             : '');
     } else {
-      this.streamLine = `ascii.grid(${this.wordField.width}x${this.wordField.height}, cell=${this.cellSizeCss.toFixed(1)}px) | dither="${ditherTag}" | words.live=${this.wordField.getActiveCount()} | glitch="${activeGlitchTag}"`;
+      this.streamLine = this.isCompact
+        ? `grid=${this.wordField.width}x${this.wordField.height} ${ditherTag} glitch=${activeGlitchTag}`
+        : `ascii.grid(${this.wordField.width}x${this.wordField.height}, cell=${this.cellSizeCss.toFixed(1)}px) | dither="${ditherTag}" | words=${this.wordField.getActiveCount()} | glitch="${activeGlitchTag}"`;
     }
 
     // Update shadow map at 20Hz on mobile GPUs / 30Hz on desktop
@@ -1264,8 +1287,9 @@ export class ForestEngine {
       }
     }
 
-    // Update integrated 1:1 WebGL ASCII-Layer HUD DataTexture (both threshold & active walk!)
+    // Update integrated 1:1 WebGL ASCII-Layer HUD DataTexture (top controls + bottom live telemetry dock!)
     const topRowOffset = Math.round(this.safeAreaTopPx / this.hudCellCss);
+    const bottomRowOffset = Math.round(this.safeAreaBottomPx / this.hudCellCss);
     this.hudGrid.update({
       hasEntered: this.hasEntered,
       isPlaying: this.isPlaying,
@@ -1273,11 +1297,12 @@ export class ForestEngine {
       zenFullscreen: this.zenFullscreen,
       compact: this.isCompact,
       topRowOffset,
+      bottomRowOffset,
       zoneLabel: getProceduralZoneName(zone.id, this.nameSeed),
       loopCount: this.loopCount + 1,
       weatherLabel: weatherDef.label,
       formulas: this.hudFormulas,
-      musicLine: this.musicLine,
+      musicLine: liveMusicLine,
       streamLine: this.streamLine,
       soundEnabled: this.soundEnabled,
       soundActive: this.soundActive,
