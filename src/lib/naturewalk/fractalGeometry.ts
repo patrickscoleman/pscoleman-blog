@@ -1319,6 +1319,114 @@ export function createStratifiedCanyonWallGeometry(
   return geo;
 }
 
+/**
+ * 21. STEPPED CUT-STONE QUARRY BENCH WALL (Flooded Rock Quarry)
+ * Quantized horizontal granite/slate benches H = dh * floor(h/dh) with vertical blast cleavage
+ * & faint bore-drill flutes, shaded in cool wet slate, silver granite & moss-stained ledges.
+ */
+export function createQuarryBenchWallGeometry(
+  seed = 743,
+): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const cSlateDark = new THREE.Color(0x2e3944);
+  const cGraniteMid = new THREE.Color(0x5c6b78);
+  const cGraniteLight = new THREE.Color(0x8899a8);
+  const cMossLedge = new THREE.Color(0x3e5c48);
+
+  // 4 stacked receding quarry benches (wider at bottom, sheer cut faces)
+  for (let b = 0; b < 4; b++) {
+    const w = 5.6 - b * 0.72 + (rng() - 0.5) * 0.4;
+    const h = 2.6 + rng() * 0.5;
+    const d = 4.4 - b * 0.65;
+    const slab = new THREE.BoxGeometry(w, h, d, 6, 4, 4);
+    const pos = slab.attributes.position as THREE.BufferAttribute;
+    const cols = new Float32Array(pos.count * 3);
+    const tmp = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      const vz = pos.getZ(i);
+      // Vertical blast-joint cleavage + subtle bore-drill flutes along X
+      const flute = Math.sin(vx * 5.5 + seed + b) * 0.06;
+      const frac = fbm3D(vx * 0.45 + seed, vy * 0.3, vz * 0.45, 2) * 0.22;
+      pos.setXYZ(i, vx + frac * 0.45, vy, vz + flute + frac);
+
+      const topness = THREE.MathUtils.clamp((vy + h * 0.5) / h, 0, 1);
+      tmp.copy(cSlateDark).lerp(cGraniteMid, 0.35 + topness * 0.45);
+      if (topness > 0.88 && rng() > 0.35) {
+        tmp.lerp(cMossLedge, 0.55);
+      } else if (flute > 0.02) {
+        tmp.lerp(cGraniteLight, 0.35);
+      }
+      cols[i * 3] = tmp.r;
+      cols[i * 3 + 1] = tmp.g;
+      cols[i * 3 + 2] = tmp.b;
+    }
+    slab.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    slab.computeVertexNormals();
+    slab.translate((rng() - 0.5) * 0.5, b * 2.45 + h * 0.5, -b * 0.55);
+    parts.push(slab);
+  }
+  return mergeBufferGeometries(parts);
+}
+
+/** Stacked dressed granite blocks & angular talus scree left behind in the quarry */
+export function createQuarryBlockClusterGeometry(
+  seed = 751,
+): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const cBlock = new THREE.Color(0x6e7e8c);
+  const cShadow = new THREE.Color(0x3a4652);
+
+  for (let i = 0; i < 4; i++) {
+    const bw = 0.75 + rng() * 0.85;
+    const bh = 0.52 + rng() * 0.55;
+    const bd = 0.65 + rng() * 0.75;
+    const box = new THREE.BoxGeometry(bw, bh, bd, 2, 2, 2);
+    paintFlowerPart(box, cShadow, cBlock);
+    box.rotateY(rng() * Math.PI);
+    box.rotateZ((rng() - 0.5) * 0.18);
+    box.translate(
+      (rng() - 0.5) * 1.4,
+      i === 3 ? bh * 1.25 : bh * 0.45,
+      (rng() - 0.5) * 1.4,
+    );
+    parts.push(box);
+  }
+  return mergeBufferGeometries(parts);
+}
+
+/** Weathered iron/timber quarry derrick A-frame overgrown by vines */
+export function createQuarryDerrickGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const cRust = new THREE.Color(0x52423a);
+  const cTimber = new THREE.Color(0x6e6054);
+
+  // Two angled A-frame legs + crossbeam + angled boom arm
+  for (const side of [-1, 1]) {
+    const leg = new THREE.CylinderGeometry(0.11, 0.14, 7.6, 5);
+    paintFlowerPart(leg, cRust, cTimber);
+    leg.rotateZ(side * 0.22);
+    leg.translate(side * 0.85, 3.6, 0);
+    parts.push(leg);
+  }
+  const cross = new THREE.CylinderGeometry(0.08, 0.08, 2.2, 5);
+  paintFlowerPart(cross, cRust, cTimber);
+  cross.rotateZ(Math.PI * 0.5);
+  cross.translate(0, 3.2, 0);
+  parts.push(cross);
+
+  const boom = new THREE.CylinderGeometry(0.08, 0.1, 6.4, 5);
+  paintFlowerPart(boom, cRust, cTimber);
+  boom.rotateX(0.68);
+  boom.translate(0, 5.2, 2.0);
+  parts.push(boom);
+
+  return mergeBufferGeometries(parts);
+}
+
 /** Organic vaulted limestone cave tunnel arch segment (encloses Echoing Cavern overhead) */
 export function createVaultedCaveArchGeometry(
   seed = 467,

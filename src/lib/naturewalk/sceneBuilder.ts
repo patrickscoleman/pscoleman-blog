@@ -35,6 +35,9 @@ import {
   createMobiusRibbonGeometry,
   createMossyFractalBoulderGeometry,
   createMossyLogGeometry,
+  createQuarryBenchWallGeometry,
+  createQuarryBlockClusterGeometry,
+  createQuarryDerrickGeometry,
   createRootKneeGeometry,
   createRuinsArchGeometry,
   createSaguaroGeometry,
@@ -667,7 +670,10 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
       outGround.copy(cFungiFloor).multiplyScalar(0.72 + n * 0.5);
     else if (zId === 'ruins' || zId === 'waterfall')
       outGround.copy(cRuinsMoss).multiplyScalar(0.72 + n * 0.45);
-    else if (
+    else if (zId === 'quarry') {
+      outGround.setHex(0x465460).multiplyScalar(0.76 + n * 0.42);
+      outTrail.setHex(0x7c8a94);
+    } else if (
       zId === 'cove' ||
       zId === 'seastacks' ||
       zId === 'lagoon' ||
@@ -997,6 +1003,101 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   canyonWallMesh.count = cwIdx;
   canyonWallMesh.instanceMatrix.needsUpdate = true;
   scene.add(canyonWallMesh);
+
+  // --- FLOODED ROCK QUARRY: Stepped Cut-Granite Benches, Talus Blocks, Overgrown Derrick & Mineral-Teal Pool ---
+  const quarryBenchGeo = track(createQuarryBenchWallGeometry(743));
+  const quarryMat = track(
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 }),
+  );
+  const quarryBenchMesh = new THREE.InstancedMesh(
+    quarryBenchGeo,
+    quarryMat,
+    24,
+  );
+  quarryBenchMesh.castShadow = true;
+  quarryBenchMesh.receiveShadow = true;
+  let qbIdx = 0;
+  for (let i = 0; i < 220 && qbIdx < 24; i++) {
+    const t = zoneT('quarry', 0.05 + rng() * 0.9);
+    const pt = pathData.curve.getPointAt(t);
+    const tang = pathData.curve.getTangentAt(t).normalize();
+    const rt = new THREE.Vector3(-tang.z, 0, tang.x).normalize();
+    const side = i % 2 === 0 ? -1 : 1;
+    const dist = 5.2 + rng() * 11.5;
+    const qx = pt.x + rt.x * side * dist;
+    const qz = pt.z + rt.z * side * dist;
+    if (pathData.getDistanceToPath(qx, qz) < 4.4) continue;
+    dummy.position.set(qx, pathData.getTerrainHeight(qx, qz) - 0.8, qz);
+    dummy.scale.set(
+      0.85 + rng() * 0.75,
+      0.8 + rng() * 0.85,
+      0.85 + rng() * 0.75,
+    );
+    // Face cut quarry benches cleanly toward the trail
+    dummy.rotation.set(0, Math.atan2(-rt.x * side, -rt.z * side), 0);
+    dummy.updateMatrix();
+    quarryBenchMesh.setMatrixAt(qbIdx++, dummy.matrix);
+  }
+  quarryBenchMesh.count = qbIdx;
+  quarryBenchMesh.instanceMatrix.needsUpdate = true;
+  scene.add(quarryBenchMesh);
+
+  // Stacked cut granite blocks & angular talus scree along quarry floor
+  const quarryBlockGeo = track(createQuarryBlockClusterGeometry(751));
+  const quarryBlockMesh = new THREE.InstancedMesh(
+    quarryBlockGeo,
+    quarryMat,
+    22,
+  );
+  let qblIdx = 0;
+  for (let i = 0; i < 160 && qblIdx < 22; i++) {
+    const pt = pathData.curve.getPointAt(zoneT('quarry', 0.06 + rng() * 0.88));
+    const a = rng() * Math.PI * 2;
+    const r = 3.2 + rng() * 9.5;
+    const bx = pt.x + Math.cos(a) * r;
+    const bz = pt.z + Math.sin(a) * r;
+    if (pathData.getDistanceToPath(bx, bz) < 2.8) continue;
+    dummy.position.set(bx, pathData.getTerrainHeight(bx, bz) - 0.1, bz);
+    dummy.scale.setScalar(0.85 + rng() * 0.65);
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    quarryBlockMesh.setMatrixAt(qblIdx++, dummy.matrix);
+  }
+  quarryBlockMesh.count = qblIdx;
+  quarryBlockMesh.instanceMatrix.needsUpdate = true;
+  scene.add(quarryBlockMesh);
+
+  // Weathered quarry derrick A-frame standing beside the flooded pit
+  const derrickGeo = track(createQuarryDerrickGeometry());
+  const derrickMesh = new THREE.Mesh(derrickGeo, quarryMat);
+  const derrickPt = pathData.curve.getPointAt(zoneT('quarry', 0.42));
+  derrickMesh.position.set(
+    derrickPt.x + 4.8,
+    pathData.getTerrainHeight(derrickPt.x + 4.8, derrickPt.z - 2.4) - 0.15,
+    derrickPt.z - 2.4,
+  );
+  derrickMesh.rotation.y = 0.7;
+  scene.add(derrickMesh);
+
+  // Deep mineral-teal flooded quarry groundwater pool
+  const quarryPoolGeo = track(new THREE.CircleGeometry(14.5, 32));
+  quarryPoolGeo.rotateX(-Math.PI * 0.5);
+  const quarryPoolMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x1e5c66,
+      emissive: 0x0c2830,
+      emissiveIntensity: 0.45,
+      roughness: 0.16,
+      metalness: 0.35,
+    }),
+  );
+  const quarryPool = new THREE.Mesh(quarryPoolGeo, quarryPoolMat);
+  quarryPool.position.set(
+    pathData.quarryCenter.x,
+    pathData.quarryCenter.y + 0.15,
+    pathData.quarryCenter.z,
+  );
+  scene.add(quarryPool);
 
   // --- NEW BIOME SIGNATURE LANDMARKS (Instanced for 60 FPS!) ---
   // Shared GPU Vertex-Shader Traveling Wind Wave + Canopy Snow Deposition uniforms (0.0ms CPU cost!)
@@ -1349,10 +1450,10 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   );
   applyGpuWind(moonLilyMat, 0.055);
   const lilyPts = sampleThomasDrifts(
-    ['willow', 'bamboo', 'ruins', 'redwood', 'jungleriver'],
-    16,
+    ['willow', 'bamboo', 'ruins', 'redwood', 'jungleriver', 'quarry'],
+    18,
     5,
-    64,
+    72,
     2.4,
     2.5,
   );
@@ -3398,6 +3499,11 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
       activeFormulas.push(
         `VORONOI CRUST · d(p) = min‖p−cᵢ‖  [elev=${elevStr}]`,
       );
+    } else if (zone === 'quarry') {
+      activeFormulas.push(
+        `BENCH TERRACE · H(x,z) = Δh·⌊h/Δh⌋ + σ·fbm(p)  [elev=${elevStr}]`,
+      );
+      activeFormulas.push(`TALUS REPOSE · ‖∇H‖ ≤ tan(θ_r), θ_r = 34°`);
     } else if (zone === 'peaks') {
       activeFormulas.push(
         `HYDRAULIC RIDGE · H = Σ wₖ(1−|n|)²/(1+α‖∇H‖²)  [elev=${elevStr}]`,

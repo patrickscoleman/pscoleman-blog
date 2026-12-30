@@ -85,6 +85,7 @@ const BIOME_MODE_INDEX: Record<ForestZone, number> = {
   jungleriver: 5,
   lagoon: 2,
   waterfall: 0,
+  quarry: 3,
 };
 
 type TapeAlteration = 'CLEAR' | 'OTHER-ROOM' | 'DISINTEGRATE';

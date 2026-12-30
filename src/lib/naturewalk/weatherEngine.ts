@@ -312,6 +312,13 @@ export class WeatherEngine {
       if (r < 0.9) return 'mist-surge';
       return 'heat-lightning';
     }
+    if (zone === 'quarry') {
+      if (r < 0.3) return 'calm';
+      if (r < 0.56) return 'mist-surge';
+      if (r < 0.78) return 'rain-squall';
+      if (r < 0.9) return 'fog-bank';
+      return 'heat-lightning';
+    }
     // Whispering Pines
     if (r < 0.24) return 'calm';
     if (r < 0.42) return 'mist-surge';

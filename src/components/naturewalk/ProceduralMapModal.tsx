@@ -520,7 +520,7 @@ export function ProceduralMapModal({
               3D RELIEF CHART #{String((seed * 137) % 9973).padStart(4, '0')}
             </span>
             <span className="nw-map-subtitle">
-              · 28 BIOMES · CLICK ANYWHERE TO TELEPORT
+              · 29 BIOMES · CLICK ANYWHERE TO TELEPORT
             </span>
           </div>
           <div className="nw-map-topbar-right">
@@ -608,7 +608,7 @@ export function ProceduralMapModal({
           <div className="nw-map-mobile-hint">
             {(() => {
               const curNode = mapData.nodes[currentZoneIndex];
-              if (!curNode) return 'TAP ANY PLACE TO TELEPORT · 28 BIOMES';
+              if (!curNode) return 'TAP ANY PLACE TO TELEPORT · 29 BIOMES';
               return `${curNode.proceduralName} · ${getProceduralZoneDescription(curNode.meta.id, seed)}`;
             })()}
           </div>

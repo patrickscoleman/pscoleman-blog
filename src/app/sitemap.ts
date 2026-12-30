@@ -9,6 +9,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     ...getTranslations().map((entry) => `/translations/${entry.slug}`),
     '/art',
     ...getArtEntries().map((entry) => `/art/${entry.slug}`),
+    '/art/naturewalk/info',
   ].map((pathname) => ({
     url: `https://pscoleman.me${pathname}`,
   }));
