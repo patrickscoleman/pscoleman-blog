@@ -48,20 +48,25 @@ export function ProceduralMapModal({
   const rendererRef = useRef<Map3DRenderer | null>(null);
   const initialZoneRef = useRef(currentZoneIndex);
   initialZoneRef.current = currentZoneIndex;
-  const mapTouchRef = useRef<{
+  const dragRef = useRef<{
     id: number;
     startX: number;
     startY: number;
+    lastX: number;
+    lastY: number;
     moved: boolean;
   } | null>(null);
-  const lastMapTouchEndRef = useRef(0);
+  const activeTouchesRef = useRef<Map<number, { x: number; y: number }>>(
+    new Map(),
+  );
+  const pinchDistRef = useRef<number | null>(null);
+  const pinElsRef = useRef<(HTMLButtonElement | null)[]>([]);
+  const compassRef = useRef<HTMLSpanElement | null>(null);
+  const lastDragEndRef = useRef(0);
   const [dims, setDims] = useState({ w: 1280, h: 800 });
   const [hoveredZone, setHoveredZone] = useState<number | null>(null);
   const [selectedZone, setSelectedZone] = useState<number | null>(null);
   const [indexOpen, setIndexOpen] = useState(false);
-  const [projectedPins, setProjectedPins] = useState<
-    { pctX: number; pctY: number }[] | null
-  >(null);
 
   useEffect(() => {
     if (!open) {
@@ -406,21 +411,35 @@ export function ProceduralMapModal({
     });
     mapRenderer.setState(null, initIdx);
     rendererRef.current = mapRenderer;
-    const projectAll = () => {
-      setProjectedPins(
-        mapData.nodes.map((nd) =>
-          mapRenderer.projectUvToPct(
-            (nd.col + 0.5) / cols,
-            (nd.row + 0.5) / rows,
-          ),
-        ),
-      );
-    };
-    projectAll();
+    mapRenderer.setFrameProjector(
+      mapData.nodes.map((nd) => ({
+        u: (nd.col + 0.5) / cols,
+        v: (nd.row + 0.5) / rows,
+        elev: mapData.elevGrid[nd.row * cols + nd.col] ?? seaLevel,
+        seaLevel,
+      })),
+      (projected, azimuthRad) => {
+        for (let i = 0; i < projected.length; i++) {
+          const el = pinElsRef.current[i];
+          if (!el) continue;
+          const p = projected[i];
+          if (p.visible) {
+            el.style.opacity = '1';
+            el.style.pointerEvents = 'auto';
+            el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+          } else {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+          }
+        }
+        if (compassRef.current) {
+          compassRef.current.style.transform = `rotate(${((azimuthRad * 180) / Math.PI).toFixed(1)}deg)`;
+        }
+      },
+    );
     const onResize = () => {
       setDims({ w: window.innerWidth, h: window.innerHeight });
       mapRenderer.resize(window.innerWidth, window.innerHeight);
-      projectAll();
     };
     window.addEventListener('resize', onResize);
 
@@ -504,69 +523,123 @@ export function ProceduralMapModal({
         <canvas
           ref={canvasRef}
           tabIndex={0}
-          aria-label="Interactive 3D terrain map — hover or tap a region to inspect, click or confirm to travel"
+          aria-label="Interactive 3D tabletop map — drag to spin and tilt, scroll or pinch to zoom, click or tap to travel"
+          onWheel={(e) => {
+            e.preventDefault();
+            rendererRef.current?.zoomBy(e.deltaY * 0.014);
+          }}
           onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
             if (e.pointerType === 'touch') {
-              mapTouchRef.current = {
-                id: e.pointerId,
-                startX: e.clientX,
-                startY: e.clientY,
-                moved: false,
-              };
+              activeTouchesRef.current.set(e.pointerId, {
+                x: e.clientX,
+                y: e.clientY,
+              });
+              if (activeTouchesRef.current.size === 2) {
+                const pts = Array.from(activeTouchesRef.current.values());
+                pinchDistRef.current = Math.hypot(
+                  pts[0].x - pts[1].x,
+                  pts[0].y - pts[1].y,
+                );
+                dragRef.current = null;
+                return;
+              }
             }
+            dragRef.current = {
+              id: e.pointerId,
+              startX: e.clientX,
+              startY: e.clientY,
+              lastX: e.clientX,
+              lastY: e.clientY,
+              moved: false,
+            };
           }}
           onPointerMove={(e) => {
             const rect = e.currentTarget.getBoundingClientRect();
-            const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-            const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
-            rendererRef.current?.setPointerTilt(nx, ny);
-            if (e.pointerType === 'touch') {
-              const t = mapTouchRef.current;
-              if (
-                t &&
-                t.id === e.pointerId &&
-                Math.hypot(e.clientX - t.startX, e.clientY - t.startY) > 16
-              ) {
-                t.moved = true;
+            if (
+              e.pointerType === 'touch' &&
+              activeTouchesRef.current.has(e.pointerId)
+            ) {
+              activeTouchesRef.current.set(e.pointerId, {
+                x: e.clientX,
+                y: e.clientY,
+              });
+              if (activeTouchesRef.current.size === 2) {
+                const pts = Array.from(activeTouchesRef.current.values());
+                const dist = Math.hypot(
+                  pts[0].x - pts[1].x,
+                  pts[0].y - pts[1].y,
+                );
+                if (pinchDistRef.current !== null) {
+                  rendererRef.current?.zoomBy(
+                    (pinchDistRef.current - dist) * 0.055,
+                  );
+                }
+                pinchDistRef.current = dist;
+                return;
+              }
+            }
+
+            const d = dragRef.current;
+            if (d && d.id === e.pointerId) {
+              const dx = e.clientX - d.lastX;
+              const dy = e.clientY - d.lastY;
+              d.lastX = e.clientX;
+              d.lastY = e.clientY;
+              if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > 9) {
+                d.moved = true;
+              }
+              if (d.moved) {
+                rendererRef.current?.orbitBy(-dx * 0.0068, -dy * 0.0052);
               }
               return;
             }
-            setHoveredZone(getZoneFromClient(e.clientX, e.clientY, rect));
+            if (e.pointerType !== 'touch') {
+              setHoveredZone(getZoneFromClient(e.clientX, e.clientY, rect));
+            }
           }}
           onPointerUp={(e) => {
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            }
             if (e.pointerType === 'touch') {
-              lastMapTouchEndRef.current = performance.now();
-              const t = mapTouchRef.current;
-              mapTouchRef.current = null;
-              if (t && t.id === e.pointerId && !t.moved) {
-                const z = getZoneFromClient(
-                  e.clientX,
-                  e.clientY,
-                  e.currentTarget.getBoundingClientRect(),
-                );
-                if (z !== null) {
-                  // Two-step touch ergonomics: first tap inspects, second tap on same region travels!
+              activeTouchesRef.current.delete(e.pointerId);
+              if (activeTouchesRef.current.size < 2)
+                pinchDistRef.current = null;
+            }
+            const d = dragRef.current;
+            dragRef.current = null;
+            if (d && d.id === e.pointerId) {
+              if (d.moved) {
+                lastDragEndRef.current = performance.now();
+                return;
+              }
+              const z = getZoneFromClient(
+                e.clientX,
+                e.clientY,
+                e.currentTarget.getBoundingClientRect(),
+              );
+              if (z !== null) {
+                if (e.pointerType === 'touch') {
+                  lastDragEndRef.current = performance.now();
                   if (selectedZone === z) {
                     onSelectZone(z);
                   } else {
                     setSelectedZone(z);
                   }
+                } else {
+                  onSelectZone(z);
                 }
               }
             }
           }}
-          onPointerLeave={() => {
-            rendererRef.current?.setPointerTilt(0, 0);
-            setHoveredZone(null);
+          onPointerCancel={(e) => {
+            activeTouchesRef.current.delete(e.pointerId);
+            if (activeTouchesRef.current.size < 2) pinchDistRef.current = null;
+            dragRef.current = null;
           }}
-          onClick={(e) => {
-            if (performance.now() - lastMapTouchEndRef.current < 450) return;
-            const z = getZoneFromClient(
-              e.clientX,
-              e.clientY,
-              e.currentTarget.getBoundingClientRect(),
-            );
-            if (z !== null) onSelectZone(z);
+          onPointerLeave={() => {
+            if (!dragRef.current) setHoveredZone(null);
           }}
           style={{ width: `${dims.w}px`, height: `${dims.h}px` }}
           className="nw-map-canvas"
@@ -578,13 +651,29 @@ export function ProceduralMapModal({
               ● CHART #{String((seed * 137) % 9973).padStart(4, '0')}
             </span>
             <span className="nw-map-subtitle">
-              · 29 REALMS · {isMobile ? 'TAP TO INSPECT' : 'CLICK TO TRAVEL'}
+              · DRAG TO SPIN · {isMobile ? 'PINCH ZOOM' : 'SCROLL ZOOM'}
             </span>
           </div>
           <div className="nw-map-topbar-right">
-            <span className="nw-map-compass" style={{ opacity: 0.55 }}>
+            <span
+              ref={compassRef}
+              className="nw-map-compass"
+              style={{ display: 'inline-block', opacity: 0.65 }}
+              title="North"
+            >
               N↑
             </span>
+            <button
+              type="button"
+              aria-label="Reset 3D Map Angle"
+              onClick={(e) => {
+                e.stopPropagation();
+                rendererRef.current?.resetView();
+              }}
+              className="nw-map-close"
+            >
+              {isMobile ? '[↺]' : '[ RESET ]'}
+            </button>
             <button
               type="button"
               aria-label={indexOpen ? 'Hide Realm Index' : 'Show Realm Index'}
@@ -610,7 +699,7 @@ export function ProceduralMapModal({
           </div>
         </div>
 
-        {/* Decluttered 3D-projected ASCII waypoint markers: single glyphs at rest, full name only for focused/current */}
+        {/* 60fps 3D-locked ASCII waypoint markers (moved directly via DOM refs as you spin the table!) */}
         {!indexOpen &&
           mapData.nodes.map((nd, idx) => {
             const isCurrent = nd.meta.index === currentZoneIndex;
@@ -618,17 +707,18 @@ export function ProceduralMapModal({
             const showLabel =
               isFocused ||
               (isCurrent && selectedZone === null && hoveredZone === null);
-            const proj = projectedPins?.[idx];
-            const px = Math.max(6, Math.min(94, proj ? proj.pctX : nd.pctX));
-            const py = Math.max(11, Math.min(84, proj ? proj.pctY : nd.pctY));
             return (
               <button
                 key={nd.meta.id}
+                ref={(el) => {
+                  pinElsRef.current[idx] = el;
+                }}
                 type="button"
                 aria-label={`${nd.proceduralName} (${nd.meta.label})`}
                 onMouseEnter={() => setHoveredZone(nd.meta.index)}
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (performance.now() - lastDragEndRef.current < 260) return;
                   if (isMobile && selectedZone !== nd.meta.index) {
                     setSelectedZone(nd.meta.index);
                   } else {
@@ -636,17 +726,14 @@ export function ProceduralMapModal({
                   }
                 }}
                 style={{
-                  left: `${px}%`,
-                  top: `${py}%`,
-                  color: showLabel ? '#eef5ef' : nd.meta.mapColorAccent,
+                  left: 0,
+                  top: 0,
+                  color: showLabel ? '#eef5ef' : '#a8beb0',
                 }}
                 className={`nw-map-pin ${showLabel ? 'nw-map-pin--active' : ''}`}
               >
                 {showLabel ? '[ ' : ''}
-                <span
-                  className="nw-map-pin-sym"
-                  style={{ color: nd.meta.mapColorAccent }}
-                >
+                <span className="nw-map-pin-sym">
                   {isCurrent ? '◎' : nd.meta.mapSymbol}
                 </span>
                 {showLabel ? nd.proceduralName : ''}

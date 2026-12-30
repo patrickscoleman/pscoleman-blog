@@ -203,10 +203,12 @@ function mergeBufferGeometries(
 ): THREE.BufferGeometry {
   let totalVerts = 0;
   let hasColors = false;
+  let hasUvs = false;
   const nonIndexed = geos.map((g) => {
     const ni = g.index ? g.toNonIndexed() : g;
     if (!ni.attributes.normal) ni.computeVertexNormals();
     if (ni.attributes.color) hasColors = true;
+    if (ni.attributes.uv) hasUvs = true;
     totalVerts += ni.attributes.position.count;
     return ni;
   });
@@ -214,6 +216,7 @@ function mergeBufferGeometries(
   const positions = new Float32Array(totalVerts * 3);
   const normals = new Float32Array(totalVerts * 3);
   const colors = hasColors ? new Float32Array(totalVerts * 3) : null;
+  const uvs = hasUvs ? new Float32Array(totalVerts * 2) : null;
 
   let offset = 0;
   for (const g of nonIndexed) {
@@ -229,6 +232,17 @@ function mergeBufferGeometries(
         colors.fill(1, offset * 3, (offset + p.count) * 3);
       }
     }
+    if (uvs) {
+      const u = g.attributes.uv as THREE.BufferAttribute | undefined;
+      if (u) {
+        uvs.set(u.array as Float32Array, offset * 2);
+      } else {
+        for (let k = 0; k < p.count; k++) {
+          uvs[(offset + k) * 2] = 0.5;
+          uvs[(offset + k) * 2 + 1] = 0.5;
+        }
+      }
+    }
     offset += p.count;
   }
 
@@ -241,7 +255,71 @@ function mergeBufferGeometries(
   if (colors) {
     merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   }
+  if (uvs) {
+    merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  }
   return merged;
+}
+
+/**
+ * Procedural 256x256 botanical compound-leaf alpha-cutout texture (zero network assets):
+ * Slender central twig + 9 serrated oval/lanceolate leaflets with open sky gaps between leaves!
+ */
+export function createBotanicalLeafAlphaTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, size, size);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineCap = 'round';
+
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(size * 0.5, size * 0.98);
+    ctx.quadraticCurveTo(size * 0.48, size * 0.52, size * 0.5, size * 0.14);
+    ctx.stroke();
+
+    const drawLeaflet = (
+      cx: number,
+      cy: number,
+      len: number,
+      wid: number,
+      angle: number,
+    ) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(-wid, -len * 0.28, -wid * 0.88, -len * 0.72, 0, -len);
+      ctx.bezierCurveTo(wid * 0.88, -len * 0.72, wid, -len * 0.28, 0, 0);
+      ctx.fill();
+      ctx.restore();
+    };
+
+    const pairs = [
+      { y: 0.82, len: 68, wid: 26, ang: 0.98 },
+      { y: 0.64, len: 86, wid: 32, ang: 0.88 },
+      { y: 0.45, len: 82, wid: 30, ang: 0.76 },
+      { y: 0.28, len: 62, wid: 24, ang: 0.62 },
+    ];
+    for (const p of pairs) {
+      drawLeaflet(size * 0.5, size * p.y, p.len, p.wid, -p.ang);
+      drawLeaflet(size * 0.5, size * p.y, p.len, p.wid, p.ang);
+    }
+    drawLeaflet(size * 0.5, size * 0.26, 62, 24, 0);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 // --- FRACTAL SCULPTING HELPERS ---
@@ -358,6 +436,7 @@ function createLeafSprayFan(
 ): THREE.BufferGeometry {
   const rng = createRng(Math.floor(seed * 97) + 13);
   const positions: number[] = [];
+  const uvs: number[] = [];
   const colors: number[] = [];
   const tmp = new THREE.Color();
   const useCol = Boolean(colInner && colOuter);
@@ -375,8 +454,15 @@ function createLeafSprayFan(
     ta: number,
     tb: number,
     tc: number,
+    ua: number,
+    va: number,
+    ub: number,
+    vb: number,
+    uc: number,
+    vc: number,
   ) => {
     positions.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+    uvs.push(ua, va, ub, vb, uc, vc);
     if (useCol && colInner && colOuter) {
       for (const t of [ta, tb, tc]) {
         tmp.copy(colInner).lerp(colOuter, t);
@@ -390,12 +476,11 @@ function createLeafSprayFan(
     const tilt = (rng() - 0.45) * 0.55;
     const roll = (rng() - 0.5) * 0.65;
     const len = (0.78 + rng() * 0.42) * Math.max(radiusX, radiusZ);
-    const halfW = len * (0.34 + rng() * 0.14);
+    const halfW = len * (0.44 + rng() * 0.14);
     const archH = radiusY * (0.32 + rng() * 0.35);
 
     const cosA = Math.cos(az);
     const sinA = Math.sin(az);
-    // Tangent & side vectors in local spray frame
     const fx = cosA;
     const fz = sinA;
     const sx = -sinA * Math.cos(roll);
@@ -423,15 +508,91 @@ function createLeafSprayFan(
     const ty = by + archH * 0.35 - droop * len + tilt * len * 0.25;
     const tz = bz + fz * len;
 
-    // 4-tri arched diamond blade (base -> left/mid/right -> tip)
-    pushTri(bx, by, bz, lx, ly, lz, mx, my + archH * 0.16, mz, 0.0, 0.55, 0.45);
-    pushTri(bx, by, bz, mx, my + archH * 0.16, mz, rx, ry, rz, 0.0, 0.45, 0.55);
-    pushTri(lx, ly, lz, tx, ty, tz, mx, my + archH * 0.16, mz, 0.55, 1.0, 0.45);
-    pushTri(mx, my + archH * 0.16, mz, tx, ty, tz, rx, ry, rz, 0.45, 1.0, 0.55);
+    pushTri(
+      bx,
+      by,
+      bz,
+      lx,
+      ly,
+      lz,
+      mx,
+      my + archH * 0.16,
+      mz,
+      0.0,
+      0.55,
+      0.45,
+      0.5,
+      0.02,
+      0.04,
+      0.52,
+      0.5,
+      0.52,
+    );
+    pushTri(
+      bx,
+      by,
+      bz,
+      mx,
+      my + archH * 0.16,
+      mz,
+      rx,
+      ry,
+      rz,
+      0.0,
+      0.45,
+      0.55,
+      0.5,
+      0.02,
+      0.5,
+      0.52,
+      0.96,
+      0.52,
+    );
+    pushTri(
+      lx,
+      ly,
+      lz,
+      tx,
+      ty,
+      tz,
+      mx,
+      my + archH * 0.16,
+      mz,
+      0.55,
+      1.0,
+      0.45,
+      0.04,
+      0.52,
+      0.5,
+      0.98,
+      0.5,
+      0.52,
+    );
+    pushTri(
+      mx,
+      my + archH * 0.16,
+      mz,
+      tx,
+      ty,
+      tz,
+      rx,
+      ry,
+      rz,
+      0.45,
+      1.0,
+      0.55,
+      0.5,
+      0.52,
+      0.5,
+      0.98,
+      0.96,
+      0.52,
+    );
   }
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   if (useCol) {
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   }
@@ -455,6 +616,7 @@ function createTaperedRibbon(
 ): THREE.BufferGeometry {
   const pts = curve.getPoints(segs);
   const positions: number[] = [];
+  const uvs: number[] = [];
   const colors: number[] = [];
   const tmp = new THREE.Color();
   const useCol = Boolean(colTop && colBottom);
@@ -471,7 +633,6 @@ function createTaperedRibbon(
     curve.getTangent(t, tang).normalize();
     const ref = Math.abs(tang.y) > 0.92 ? alt : up;
     side.crossVectors(tang, ref).normalize();
-    // Apply gentle axial twist so ribbon catches light from all camera angles
     side.applyAxisAngle(tang, t * twist);
     const wave =
       scallop > 0 ? 1.0 + Math.sin(t * Math.PI * 5.0) * scallop : 1.0;
@@ -507,6 +668,7 @@ function createTaperedRibbon(
       l1.y,
       l1.z,
     );
+    uvs.push(0.05, t0, 0.95, t0, 0.05, t1, 0.95, t0, 0.95, t1, 0.05, t1);
     if (useCol && colTop && colBottom) {
       for (const tt of [t0, t0, t1, t0, t1, t1]) {
         tmp.copy(colTop).lerp(colBottom, tt);
@@ -517,6 +679,7 @@ function createTaperedRibbon(
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   if (useCol) {
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   }
@@ -1058,27 +1221,50 @@ export function createFractalBrackenFernGeometry(
     const px = -sin;
     const pz = cos;
 
-    // 6 pairs of tapered pinnate sub-leaflets along the arching central rachis
-    const pairs = 6;
+    // Arching central rachis stem + 9 pairs of cupped, tapering pinnate sub-leaflets
+    const pairs = 9;
+    let prevX = 0;
+    let prevY = 0.02;
+    let prevZ = 0;
     for (let p = 0; p < pairs; p++) {
-      const t = 0.2 + (p / pairs) * 0.76;
+      const t = 0.14 + (p / pairs) * 0.82;
       const r = len * t;
-      const y = archH * Math.sin(t * Math.PI * 0.78);
+      const y = archH * Math.sin(t * Math.PI * 0.82);
       const cx = cos * r;
       const cz = sin * r;
-      // Leaflets widest near base/mid, tapering gracefully toward frond tip
-      const leafSpan = (1 - t * 0.72) * (0.28 + rng() * 0.08);
-      const leafW = 0.055 * (1 - t * 0.5);
+      const rw = 0.016 * (1 - t * 0.6);
+      positions.push(
+        prevX - px * rw,
+        prevY,
+        prevZ - pz * rw,
+        prevX + px * rw,
+        prevY,
+        prevZ + pz * rw,
+        cx,
+        y,
+        cz,
+      );
+      prevX = cx;
+      prevY = y;
+      prevZ = cz;
+
+      const leafSpan = (1 - t * 0.72) * (0.29 + rng() * 0.08);
+      const leafW = 0.048 * (1 - t * 0.5);
 
       for (const side of [-1, 1]) {
-        const tipX = cx + px * side * leafSpan + cos * 0.09;
-        const tipY = y - 0.06 * t;
-        const tipZ = cz + pz * side * leafSpan + sin * 0.09;
+        const midX = cx + px * side * leafSpan * 0.52 + cos * 0.04;
+        const midY = y + 0.025 * (1 - t);
+        const midZ = cz + pz * side * leafSpan * 0.52 + sin * 0.04;
+        const tipX = cx + px * side * leafSpan + cos * 0.1;
+        const tipY = y - 0.07 * t;
+        const tipZ = cz + pz * side * leafSpan + sin * 0.1;
         const b1x = cx - cos * leafW;
         const b1z = cz - sin * leafW;
         const b2x = cx + cos * leafW;
         const b2z = cz + sin * leafW;
-        positions.push(b1x, y, b1z, b2x, y, b2z, tipX, tipY, tipZ);
+        positions.push(b1x, y, b1z, b2x, y, b2z, midX, midY, midZ);
+        positions.push(b1x, y, b1z, midX, midY, midZ, tipX, tipY, tipZ);
+        positions.push(b2x, y, b2z, tipX, tipY, tipZ, midX, midY, midZ);
       }
     }
   }
@@ -1165,14 +1351,7 @@ export function createWoodlandBrambleGeometry(
 
     if (depth <= 1) {
       foliageParts.push(
-        createFractalFoliageCluster(
-          end,
-          0.34,
-          0.22,
-          0.34,
-          seed + rng() * 40,
-          0,
-        ),
+        createLeafSprayFan(end, 0.44, 0.22, 0.44, seed + rng() * 40, 3, 0.2),
       );
       return;
     }
@@ -1210,39 +1389,47 @@ export function createWoodlandBrambleGeometry(
   };
 }
 
-/** 4. Broadleaf Forest Clump (Curved organic scalloped leaves radiating from mossy root mound) */
+/** 4. Broadleaf Forest Clump (3-segment curved, V-creased midrib hosta/dock leaves with petioles) */
 export function createBroadleafClumpGeometry(seed = 197): THREE.BufferGeometry {
   const rng = createRng(seed);
   const positions: number[] = [];
-  const leaves = 9;
+  const leaves = 10;
 
   for (let l = 0; l < leaves; l++) {
     const az = (l / leaves) * Math.PI * 2 + (rng() - 0.5) * 0.35;
-    const len = 0.48 + rng() * 0.35;
-    const maxW = 0.16 + rng() * 0.09;
-    const rise = 0.26 + rng() * 0.22;
+    const len = 0.5 + rng() * 0.38;
+    const maxW = 0.14 + rng() * 0.08;
+    const rise = 0.28 + rng() * 0.22;
     const cos = Math.cos(az);
     const sin = Math.sin(az);
     const px = -sin;
     const pz = cos;
 
-    // 4-point diamond-cupped arching leaf
-    const midR = len * 0.52;
-    const midX = cos * midR;
-    const midZ = sin * midR;
-    const midY = rise;
+    const segs = 3;
+    const wProfile = [0.08, 0.88, 0.64, 0.0];
+    const yProfile = [0.02, rise * 0.88, rise * 1.02, rise * 0.46];
+    const cupProfile = [0.0, 0.045, 0.032, 0.0];
 
-    const tipX = cos * len;
-    const tipZ = sin * len;
-    const tipY = rise * 0.42;
+    for (let s = 0; s < segs; s++) {
+      const r0 = len * (s / segs);
+      const r1 = len * ((s + 1) / segs);
+      const w0 = maxW * wProfile[s];
+      const w1 = maxW * wProfile[s + 1];
+      const y0 = yProfile[s];
+      const y1 = yProfile[s + 1];
+      const c0 = cupProfile[s];
+      const c1 = cupProfile[s + 1];
 
-    const lX = midX - px * maxW;
-    const lZ = midZ - pz * maxW;
-    const rX = midX + px * maxW;
-    const rZ = midZ + pz * maxW;
+      const m0 = [cos * r0, y0, sin * r0];
+      const m1 = [cos * r1, y1, sin * r1];
+      const l0 = [cos * r0 - px * w0, y0 + c0, sin * r0 - pz * w0];
+      const r0p = [cos * r0 + px * w0, y0 + c0, sin * r0 + pz * w0];
+      const l1 = [cos * r1 - px * w1, y1 + c1, sin * r1 - pz * w1];
+      const r1p = [cos * r1 + px * w1, y1 + c1, sin * r1 + pz * w1];
 
-    positions.push(0, 0.02, 0, rX, midY, rZ, tipX, tipY, tipZ);
-    positions.push(0, 0.02, 0, tipX, tipY, tipZ, lX, midY, lZ);
+      positions.push(...m0, ...l0, ...m1, ...l0, ...l1, ...m1);
+      positions.push(...m0, ...m1, ...r0p, ...r0p, ...m1, ...r1p);
+    }
   }
 
   const geo = new THREE.BufferGeometry();
