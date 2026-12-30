@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { charToAtlasIndex } from './words';
 
-export type HudHoverTarget = 'map' | 'sound' | 'exit' | null;
+export type HudHoverTarget = 'map' | 'sound' | 'full' | 'exit' | null;
 
 export interface HudRenderInput {
   isPlaying: boolean;
   mapOpen: boolean;
+  zenFullscreen: boolean;
   compact: boolean;
   topRowOffset: number;
   zoneLabel: string;
@@ -140,11 +141,18 @@ export class HudGrid {
     soundEnabled: boolean,
     soundActive: boolean,
     compact = false,
-  ): { mapLabel: string; soundLabel: string; exitLabel: string } {
+    zenFullscreen = false,
+  ): {
+    mapLabel: string;
+    soundLabel: string;
+    fullLabel: string;
+    exitLabel: string;
+  } {
     if (compact) {
       return {
         mapLabel: mapOpen ? '[X]' : '[MAP]',
         soundLabel: soundEnabled ? (soundActive ? '[♪]' : '[♪]') : '[♪x]',
+        fullLabel: zenFullscreen ? '[-]' : '[+]',
         exitLabel: '[ART]',
       };
     }
@@ -154,7 +162,12 @@ export class HudGrid {
         ? '[ SOUND ON ]'
         : '[ SOUND ]'
       : '[ SOUND OFF ]';
-    return { mapLabel, soundLabel, exitLabel: '[ ART ]' };
+    return {
+      mapLabel,
+      soundLabel,
+      fullLabel: zenFullscreen ? '[ EXIT FULL ]' : '[ FULL ]',
+      exitLabel: '[ ART ]',
+    };
   }
 
   update(input: HudRenderInput) {
@@ -163,6 +176,7 @@ export class HudGrid {
       this.width,
       this.height,
       input.compact ? 1 : 0,
+      input.zenFullscreen ? 1 : 0,
       input.topRowOffset,
       input.isPlaying ? 1 : 0,
       input.mapOpen ? 1 : 0,
@@ -188,15 +202,46 @@ export class HudGrid {
     const marginX = input.compact ? 1 : 2;
     const gap = 2;
 
-    const { mapLabel, soundLabel, exitLabel } = HudGrid.getButtonLabels(
-      input.mapOpen,
-      input.soundEnabled,
-      input.soundActive,
-      input.compact,
-    );
+    const { mapLabel, soundLabel, fullLabel, exitLabel } =
+      HudGrid.getButtonLabels(
+        input.mapOpen,
+        input.soundEnabled,
+        input.soundActive,
+        input.compact,
+        input.zenFullscreen,
+      );
+
+    // Zen Fullscreen mode: hide all HUD text & show only a minimal corner exit-fullscreen control!
+    if (input.zenFullscreen && !input.mapOpen) {
+      const fullCol = Math.max(2, this.width - marginX - fullLabel.length);
+      this.writeText(
+        fullCol,
+        topRow,
+        fullLabel,
+        input.hoverTarget === 'full' ? ROLE_HOVER : ROLE_META,
+        this.width - 1,
+        input.hoverTarget === 'full' ? 255 : 195,
+      );
+      if (!input.isPlaying) {
+        const pauseText = '[  PAUSED  ]';
+        const pCol = Math.max(
+          1,
+          Math.floor((this.width - pauseText.length) * 0.5),
+        );
+        const pRow = Math.max(4, Math.floor(this.height * 0.5));
+        for (let c = pCol - 2; c <= pCol + pauseText.length + 1; c++) {
+          this.setWash(c, pRow - 1, 104);
+          this.setWash(c, pRow + 1, 104);
+        }
+        this.writeText(pCol, pRow, pauseText, ROLE_BUTTON, this.width - 1, 255);
+      }
+      this.texture.needsUpdate = true;
+      return;
+    }
 
     const exitCol = Math.max(2, this.width - marginX - exitLabel.length);
-    const soundCol = Math.max(2, exitCol - gap - soundLabel.length);
+    const fullCol = Math.max(2, exitCol - gap - fullLabel.length);
+    const soundCol = Math.max(2, fullCol - gap - soundLabel.length);
     const mapCol = Math.max(2, soundCol - gap - mapLabel.length);
 
     this.writeText(
@@ -214,6 +259,14 @@ export class HudGrid {
       input.hoverTarget === 'sound' ? ROLE_HOVER : ROLE_BUTTON,
       this.width - 1,
       input.hoverTarget === 'sound' ? 255 : 235,
+    );
+    this.writeText(
+      fullCol,
+      topRow,
+      fullLabel,
+      input.hoverTarget === 'full' ? ROLE_HOVER : ROLE_BUTTON,
+      this.width - 1,
+      input.hoverTarget === 'full' ? 255 : 230,
     );
     this.writeText(
       exitCol,

@@ -379,10 +379,10 @@ export class WildlifeSystem {
     // === 1. BUILD SCULPTED NIGHT OWL ===
     const owlMat = track(
       new THREE.MeshStandardMaterial({
-        color: 0xbcb5a8,
-        emissive: 0x1a2022,
-        emissiveIntensity: 0.28,
-        roughness: 0.88,
+        color: 0xd8d0c0,
+        emissive: 0x3a484c,
+        emissiveIntensity: 0.42,
+        roughness: 0.85,
         side: THREE.DoubleSide,
       }),
     );
@@ -425,18 +425,18 @@ export class WildlifeSystem {
     // === 2. BUILD SCULPTED FOREST STAG ===
     const stagMat = track(
       new THREE.MeshStandardMaterial({
-        color: 0x8e7f6e,
-        emissive: 0x181512,
-        emissiveIntensity: 0.22,
-        roughness: 0.9,
+        color: 0xb49678,
+        emissive: 0x34281e,
+        emissiveIntensity: 0.36,
+        roughness: 0.88,
       }),
     );
     const antlerMat = track(
       new THREE.MeshStandardMaterial({
-        color: 0xd6cfc0,
-        emissive: 0x323832,
-        emissiveIntensity: 0.35,
-        roughness: 0.78,
+        color: 0xeae2d2,
+        emissive: 0x4e5850,
+        emissiveIntensity: 0.48,
+        roughness: 0.74,
       }),
     );
 

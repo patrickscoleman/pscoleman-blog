@@ -9,6 +9,11 @@ const description =
 export const metadata: Metadata = {
   title: 'Nature Walk · Art',
   description,
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'Nature Walk',
+  },
   alternates: pageAlternates('/art/naturewalk'),
   ...socialMetadata(
     'Nature Walk · Patrick Coleman',
