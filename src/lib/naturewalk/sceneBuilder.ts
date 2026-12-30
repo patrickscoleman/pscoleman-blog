@@ -1,0 +1,3085 @@
+import * as THREE from 'three';
+import { ForestPathData } from './path';
+import {
+  ForestZone,
+  WEATHER_MOODS,
+  WeatherMood,
+  ZONE_BY_ID,
+  ZONE_COUNT,
+  ZONE_LIST,
+} from './types';
+import {
+  createAlpineSpireIslandGeometry,
+  createBambooClusterGeometry,
+  createBasaltColumnClusterGeometry,
+  createBroadleafClumpGeometry,
+  createCatenaryVineGeometry,
+  createCattailReedGeometry,
+  createCrystalClusterGeometry,
+  createCypressKneeGeometry,
+  createCypressTreeWithMoss,
+  createDesertAgaveGeometry,
+  createDistantHorizonRingGeometry,
+  createFlutedRedwoodGeometry,
+  createFractalBoulderGeometry,
+  createFractalBrackenFernGeometry,
+  createFractalCanopyTree,
+  createFractalDeadwoodTree,
+  createFractalPineTree,
+  createFractalStandingStoneGeometry,
+  createGiantFungiGeometry,
+  createLichtenbergVeinGeometry,
+  createLilyPadGeometry,
+  createMobiusRibbonGeometry,
+  createMossyFractalBoulderGeometry,
+  createMossyLogGeometry,
+  createRootKneeGeometry,
+  createRuinsArchGeometry,
+  createSaguaroGeometry,
+  createSeaStackGeometry,
+  createSpiderWebGeometry,
+  createStaghornCoralGeometry,
+  createStalactiteGeometry,
+  createSteppingStoneGeometry,
+  createStratifiedCanyonWallGeometry,
+  createSweepingSedgeGeometry,
+  createVaultedCaveArchGeometry,
+  createWatcherCloakGeometry,
+  createWeepingWillowGeometry,
+  createWildflowerTuftGeometry,
+  createWoodlandBrambleGeometry,
+  fbm2D,
+} from './fractalGeometry';
+import { FireflySystem } from './fireflies';
+import { WildlifeSystem } from './wildlife';
+import { WeatherEngine, WeatherTelemetry } from './weatherEngine';
+import {
+  createBinghamLavaMesh,
+  createCloudSeaMesh,
+  createGeothermalSpringsMesh,
+  createGerstnerOceanMesh,
+  createMirrorSaltFlatsMesh,
+  createVolcanicFlamePlumes,
+  PlanarWaterMirror,
+} from './waterReflection';
+import {
+  createCoralLagoonMesh,
+  createGeothermalGeyserPlume,
+  createJungleRiverMesh,
+  createMarineWildlifeSystem,
+  createPelagicOceanMesh,
+  createWaterfallMesh,
+} from './marineBiomes';
+
+function createRng(seed: number) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function createMistTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(64, 64, 8, 64, 64, 62);
+    grad.addColorStop(0, 'rgba(255,255,255,0.68)');
+    grad.addColorStop(0.5, 'rgba(255,255,255,0.22)');
+    grad.addColorStop(1, 'rgba(255,255,255,0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export interface WatcherEntity {
+  group: THREE.Group;
+  basePosition: THREE.Vector3;
+  eyeMaterial: THREE.MeshBasicMaterial;
+  bodyMaterial: THREE.MeshStandardMaterial;
+  phase: number;
+  shyness: number;
+  sector: number;
+}
+
+export interface CurioEntity {
+  group: THREE.Group;
+  sector: number;
+  position: THREE.Vector3;
+  glowLight?: THREE.PointLight;
+  emissiveMat?: THREE.MeshStandardMaterial;
+  kind: 'fairy-ring' | 'cairn' | 'lantern' | 'wisp';
+  phase: number;
+}
+
+export interface ForestWorld {
+  scene: THREE.Scene;
+  fog: THREE.FogExp2;
+  lanternLight: THREE.SpotLight;
+  lanternTarget: THREE.Object3D;
+  moonMesh: THREE.Mesh;
+  haloMesh: THREE.Mesh;
+  skyMaterial: THREE.ShaderMaterial;
+  waterMirror: PlanarWaterMirror;
+  watchers: WatcherEntity[];
+  mutateSector: (sectorIndex: number, seed: number) => void;
+  setTargetWeather: (mood: WeatherMood) => void;
+  update: (params: {
+    elapsed: number;
+    delta: number;
+    zone: ForestZone;
+    windStrength: number;
+    unease: number;
+    beatPulse: number;
+    breathWave: number;
+    audioReactive: boolean;
+    cameraPos: THREE.Vector3;
+    cameraForward: THREE.Vector3;
+    lanternAimPos: THREE.Vector3;
+    stillnessSec: number;
+    onInteractiveGlow?: (pan: number) => void;
+    onOwlCall?: () => void;
+    onWingRustle?: () => void;
+    onThunder?: () => void;
+    onFrogCroak?: () => void;
+    onVolcanicEruption?: () => void;
+    onPsychedelicStart?: () => void;
+    onWhaleSong?: () => void;
+    onGeyserErupt?: () => void;
+  }) => {
+    weather: WeatherTelemetry;
+    activeFormula: string;
+    activeFormulas: string[];
+    secondaryFormula: string;
+    psychedelicStrength: number;
+    anomalyVisible: boolean;
+  };
+  dispose: () => void;
+}
+
+export function buildForestWorld(pathData: ForestPathData): ForestWorld {
+  const rng = createRng(42079);
+  const scene = new THREE.Scene();
+
+  const initialWeather = WEATHER_MOODS['moonlit-mist'];
+  const currentFogColor = new THREE.Color(initialWeather.fogColor);
+  const targetFogColor = currentFogColor.clone();
+  const currentSkyTop = new THREE.Color(initialWeather.skyTop);
+  const targetSkyTop = currentSkyTop.clone();
+  const currentSkyHorizon = new THREE.Color(initialWeather.skyHorizon);
+  const targetSkyHorizon = currentSkyHorizon.clone();
+  let targetMoonY = initialWeather.moonElevation;
+  let targetGlowBoost = initialWeather.glowBoost;
+  let currentGlowBoost = initialWeather.glowBoost;
+
+  scene.background = currentFogColor.clone();
+  const fog = new THREE.FogExp2(currentFogColor.getHex(), 0.025);
+  scene.fog = fog;
+
+  const disposables: { dispose: () => void }[] = [];
+  const track = <T extends { dispose: () => void }>(item: T): T => {
+    disposables.push(item);
+    return item;
+  };
+
+  // --- ORGANIC SKY DOME WITH RARE RESTRAINED PSYCHEDELIC SKYSCAPES ---
+  const skyGeo = track(new THREE.SphereGeometry(460, 28, 18));
+  const skyMaterial = track(
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        uTopColor: { value: currentSkyTop.clone() },
+        uHorizonColor: { value: currentSkyHorizon.clone() },
+        uBreath: { value: 0.5 },
+        uTime: { value: 0 },
+        uPsychedelic: { value: 0.0 },
+        uPsychPalette: { value: 0.0 },
+        uPsychPattern: { value: 0.0 },
+        uAurora: { value: 0.0 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uTopColor;
+        uniform vec3 uHorizonColor;
+        uniform float uBreath;
+        uniform float uTime;
+        uniform float uPsychedelic;
+        uniform float uPsychPalette;
+        uniform float uPsychPattern;
+        uniform float uAurora;
+        varying vec3 vWorldPos;
+
+        float hash21(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+
+        float skyNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+            mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+
+        float skyFbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.5;
+          mat2 m = mat2(0.8, 0.6, -0.6, 0.8);
+          for (int i = 0; i < 3; i++) {
+            v += a * skyNoise(p);
+            p = m * p * 2.02;
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        vec3 skySpectralPalette(float t, float pal) {
+          float p = floor(pal + 0.5);
+          if (p < 0.5) return 0.52 + 0.44 * cos(6.28318 * (t * vec3(1.0, 1.22, 1.41) + vec3(0.08, 0.29, 0.56)));
+          if (p < 1.5) return vec3(0.32, 0.56, 0.58) + vec3(0.38, 0.42, 0.40) * cos(6.28318 * (t * vec3(0.85, 1.0, 0.92) + vec3(0.62, 0.12, 0.34)));
+          if (p < 2.5) return vec3(0.56, 0.46, 0.54) + vec3(0.42, 0.34, 0.38) * cos(6.28318 * (t * vec3(0.9, 0.85, 1.0) + vec3(0.02, 0.18, 0.48)));
+          if (p < 3.5) return vec3(0.18, 0.56, 0.72) + vec3(0.24, 0.40, 0.28) * cos(6.28318 * (t * vec3(0.75, 1.0, 0.85) + vec3(0.45, 0.08, 0.20)));
+          if (p < 4.5) return vec3(0.44, 0.50, 0.48) + vec3(0.44, 0.40, 0.44) * cos(6.28318 * (t * vec3(1.0, 0.9, 1.1) + vec3(0.15, 0.42, 0.72)));
+          return vec3(0.58, 0.36, 0.32) + vec3(0.42, 0.40, 0.34) * cos(6.28318 * (t * vec3(0.7, 0.85, 1.0) + vec3(0.0, 0.14, 0.44)));
+        }
+
+        void main() {
+          vec3 dir = normalize(vWorldPos);
+          float h = clamp(dir.y, 0.0, 1.0);
+          float blend = pow(h, 0.55);
+          vec3 col = mix(uHorizonColor * (0.96 + uBreath * 0.14), uTopColor, blend);
+
+          // High-altitude sinusoidal Aurora Curtain (Frostpeak Pass / clear cold nights)
+          if (uAurora > 0.01) {
+            float az = atan(dir.z, dir.x);
+            float ribbon = sin(az * 4.0 + uTime * 0.25 + sin(az * 9.0 - uTime * 0.4) * 0.5);
+            float band = smoothstep(0.18, 0.48, h) * smoothstep(0.82, 0.45, h) * (0.5 + 0.5 * ribbon);
+            vec3 aurCol = mix(vec3(0.15, 0.78, 0.62), vec3(0.42, 0.32, 0.85), smoothstep(0.3, 0.7, h));
+            col += aurCol * band * uAurora * 0.55;
+          }
+
+          // V20 Diverse Psychedelic Mathematical Skyscape (6 spectral palettes x 2-stage domain-warp / Julia / Chladni!)
+          if (uPsychedelic > 0.01) {
+            vec2 p = dir.xz / (h + 0.35);
+            float phase = 0.0;
+            float patMask = 1.0;
+            if (uPsychPattern < 0.5) {
+              vec2 q = vec2(skyFbm(p * 1.4 + uTime * 0.06), skyFbm(p * 1.4 + vec2(4.2, -2.7) - uTime * 0.05));
+              float r = skyFbm(p * 1.6 + q * 2.2 + vec2(uTime * 0.04, -uTime * 0.03));
+              phase = r * 1.65 + uTime * 0.08;
+              patMask = smoothstep(0.25, 0.78, r);
+            } else if (uPsychPattern < 1.5) {
+              vec2 z = p * 0.85;
+              vec2 c = 0.7885 * vec2(cos(uTime * 0.14), sin(uTime * 0.14));
+              float minTrap = 8.0;
+              for (int i = 0; i < 8; i++) {
+                z = vec2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y) + c;
+                minTrap = min(minTrap, min(abs(z.x), abs(z.y)));
+              }
+              float fil = exp(-minTrap * 3.8);
+              phase = fil * 1.2 + uTime * 0.10;
+              patMask = clamp(fil * 1.2, 0.0, 1.0);
+            } else {
+              float ch = cos(p.x * 3.2 + uTime * 0.25) * cos(p.y * 4.8 - uTime * 0.20)
+                       - cos(p.x * 4.8 - uTime * 0.18) * cos(p.y * 3.2 + uTime * 0.22);
+              phase = ch * 0.75 + uTime * 0.10;
+              patMask = 1.0 - smoothstep(0.0, 0.65, abs(ch));
+            }
+            vec3 irid = skySpectralPalette(phase, uPsychPalette);
+            float skyMask = smoothstep(0.12, 0.55, h);
+            col = mix(col, col + irid * 0.44 * (0.4 + 0.6 * patMask), uPsychedelic * skyMask * 0.78);
+          }
+
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    }),
+  );
+  scene.add(new THREE.Mesh(skyGeo, skyMaterial));
+
+  // --- FOLLOW-CAMERA MOONLIGHT SHADOW MAPPING (PCFSoftShadowMap) ---
+  const hemiLight = new THREE.HemisphereLight(0xa3c8c0, 0x19281f, 1.32);
+  scene.add(hemiLight);
+
+  const moonLight = new THREE.DirectionalLight(0xfff4e0, 2.35);
+  moonLight.position.set(48, 76, -40);
+  moonLight.castShadow = true;
+  moonLight.shadow.mapSize.width = 512;
+  moonLight.shadow.mapSize.height = 512;
+  moonLight.shadow.camera.near = 10;
+  moonLight.shadow.camera.far = 180;
+  moonLight.shadow.camera.left = -36;
+  moonLight.shadow.camera.right = 36;
+  moonLight.shadow.camera.top = 36;
+  moonLight.shadow.camera.bottom = -36;
+  moonLight.shadow.bias = -0.0008;
+  scene.add(moonLight);
+  scene.add(moonLight.target);
+
+  const rimLight = new THREE.DirectionalLight(0x7cbcd0, 1.18);
+  rimLight.position.set(-50, 34, 46);
+  scene.add(rimLight);
+
+  const lanternTarget = new THREE.Object3D();
+  scene.add(lanternTarget);
+
+  const lanternLight = new THREE.SpotLight(
+    0xffebd0,
+    44,
+    48,
+    Math.PI * 0.3,
+    0.76,
+    1.15,
+  );
+  lanternLight.target = lanternTarget;
+  scene.add(lanternLight);
+
+  // --- ASTRONOMICAL LUNAR PHASE MOON + MAGNITUDE-DISTRIBUTED TWINKLING STARFIELD ---
+  const moonGeo = track(new THREE.SphereGeometry(6.8, 24, 24));
+  const moonMat = track(
+    new THREE.ShaderMaterial({
+      fog: false,
+      transparent: true,
+      uniforms: {
+        uSunDir: { value: new THREE.Vector3(0.65, 0.25, 0.72).normalize() },
+        uVisibility: { value: 1.0 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vNormal;
+        varying vec3 vPos;
+        void main() {
+          vNormal = normalize(normal);
+          vPos = position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uSunDir;
+        uniform float uVisibility;
+        varying vec3 vNormal;
+        varying vec3 vPos;
+        void main() {
+          float phase = smoothstep(-0.12, 0.24, dot(normalize(vNormal), normalize(uSunDir)));
+          float maria = 0.84 + 0.16 * sin(vPos.x * 0.75 + sin(vPos.y * 0.9)) * cos(vPos.z * 0.65);
+          vec3 lit = vec3(1.0, 0.97, 0.88) * maria;
+          vec3 darkSide = vec3(0.08, 0.11, 0.16);
+          vec3 col = mix(darkSide, lit, phase);
+          gl_FragColor = vec4(col, uVisibility);
+        }
+      `,
+    }),
+  );
+  const moonMesh = new THREE.Mesh(moonGeo, moonMat);
+  moonMesh.position.set(108, targetMoonY, -96);
+  scene.add(moonMesh);
+
+  const haloGeo = track(new THREE.RingGeometry(8.0, 19.0, 32));
+  const haloMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0xb2dce0,
+      transparent: true,
+      opacity: 0.26,
+      side: THREE.DoubleSide,
+      fog: false,
+    }),
+  );
+  const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+  haloMesh.position.copy(moonMesh.position);
+  haloMesh.lookAt(0, 0, 0);
+  scene.add(haloMesh);
+
+  // V20: 6-Fold Recursive Hexagonal Ice-Crystal Moon Halo (visible in cold alpine/glacial biomes!)
+  const iceHaloPts: number[] = [];
+  for (let s = 0; s < 96; s++) {
+    const th0 = (s / 96) * Math.PI * 2;
+    const th1 = ((s + 1) / 96) * Math.PI * 2;
+    const r0 =
+      23.0 * (1 + 0.14 * Math.cos(6 * th0) + 0.05 * Math.cos(12 * th0));
+    const r1 =
+      23.0 * (1 + 0.14 * Math.cos(6 * th1) + 0.05 * Math.cos(12 * th1));
+    iceHaloPts.push(
+      Math.cos(th0) * r0,
+      Math.sin(th0) * r0,
+      0,
+      Math.cos(th1) * r1,
+      Math.sin(th1) * r1,
+      0,
+    );
+  }
+  const iceHaloGeo = track(new THREE.BufferGeometry());
+  iceHaloGeo.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(iceHaloPts, 3),
+  );
+  const iceHaloMat = track(
+    new THREE.LineBasicMaterial({
+      color: 0xa6e8ff,
+      transparent: true,
+      opacity: 0,
+      fog: false,
+    }),
+  );
+  const iceHaloMesh = new THREE.LineSegments(iceHaloGeo, iceHaloMat);
+  iceHaloMesh.position.copy(moonMesh.position);
+  scene.add(iceHaloMesh);
+
+  // V20: 3D Recursive Lichtenberg / Bioluminescent Mycelium & Frost Vein Networks
+  const lichtenbergMat = track(
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uTime: { value: 0 },
+        uColorA: { value: new THREE.Color(0x4ef0d0) },
+        uColorB: { value: new THREE.Color(0x88b4ff) },
+      },
+      vertexShader: /* glsl */ `
+        attribute float aDist;
+        varying float vDist;
+        void main() {
+          vDist = aDist;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform vec3 uColorA;
+        uniform vec3 uColorB;
+        varying float vDist;
+        void main() {
+          float pulse = 0.5 + 0.5 * sin(vDist * 3.2 - uTime * 2.1);
+          float fade = exp(-vDist * 0.24);
+          vec3 col = mix(uColorB, uColorA, pulse);
+          gl_FragColor = vec4(col * (0.45 + 0.95 * pulse) * fade, fade * 0.82);
+        }
+      `,
+    }),
+  );
+  const veinZones: ForestZone[] = [
+    'fungi',
+    'cavern',
+    'glacier',
+    'clearing',
+    'redwood',
+  ];
+  for (let i = 0; i < 14; i++) {
+    const vz = veinZones[i % veinZones.length];
+    const zMetaV = ZONE_LIST.find((z) => z.id === vz) ?? ZONE_LIST[0];
+    const vt = (zMetaV.progressStart + (0.12 + rng() * 0.76) / ZONE_COUNT) % 1;
+    const pt = pathData.curve.getPointAt(vt);
+    const vx = pt.x + (rng() - 0.5) * 8.5;
+    const vzPos = pt.z + (rng() - 0.5) * 8.5;
+    const veinGeo = track(
+      createLichtenbergVeinGeometry(907 + i * 53, 3.6 + rng() * 2.2),
+    );
+    const veinLines = new THREE.LineSegments(veinGeo, lichtenbergMat);
+    veinLines.position.set(
+      vx,
+      pathData.getTerrainHeight(vx, vzPos) + 0.05,
+      vzPos,
+    );
+    veinLines.rotation.y = rng() * Math.PI * 2;
+    scene.add(veinLines);
+  }
+
+  // Power-law apparent magnitude starfield with Planck blackbody star hues & Milky Way band
+  const starCount = 780;
+  const starPositions = new Float32Array(starCount * 3);
+  const starColors = new Float32Array(starCount * 3);
+  const starColorTmp = new THREE.Color();
+  for (let i = 0; i < starCount; i++) {
+    const theta = rng() * Math.PI * 2;
+    // Concentrate 35% of stars gently along a tilted Milky Way galactic band
+    const inBand = rng() < 0.35;
+    const phi = inBand
+      ? Math.max(
+          0.05,
+          Math.min(Math.PI * 0.44, Math.PI * 0.24 + (rng() - 0.5) * 0.22),
+        )
+      : rng() * Math.PI * 0.44;
+    const r = 365 + rng() * 55;
+    starPositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+    starPositions[i * 3 + 1] = r * Math.cos(phi) + 14;
+    starPositions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+
+    // Planck blackbody star tints: blue-white, ivory, pale gold, warm amber
+    const tempRoll = rng();
+    if (tempRoll < 0.28) starColorTmp.setHex(0xb8dcff);
+    else if (tempRoll < 0.68) starColorTmp.setHex(0xf8f6ee);
+    else if (tempRoll < 0.88) starColorTmp.setHex(0xffe8b2);
+    else starColorTmp.setHex(0xffc288);
+
+    // Power-law magnitude: few bright 1st-mag stars, many delicate faint stars
+    const magBright = 0.38 + Math.pow(rng(), 2.6) * 0.62;
+    starColors[i * 3] = starColorTmp.r * magBright;
+    starColors[i * 3 + 1] = starColorTmp.g * magBright;
+    starColors[i * 3 + 2] = starColorTmp.b * magBright;
+  }
+  const starGeo = track(new THREE.BufferGeometry());
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+  starGeo.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
+  const starMat = track(
+    new THREE.PointsMaterial({
+      vertexColors: true,
+      size: 1.55,
+      transparent: true,
+      opacity: 0.88,
+      fog: false,
+    }),
+  );
+  scene.add(new THREE.Points(starGeo, starMat));
+
+  // --- MAP-ACCURATE PROCEDURAL DISTANT HORIZON RING (Visible in open biomes, uncluttered) ---
+  const horizonGeo = track(createDistantHorizonRingGeometry(410));
+  const horizonMat = track(
+    new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      side: THREE.BackSide,
+      transparent: true,
+      opacity: 0.72,
+      fog: true,
+    }),
+  );
+  const horizonRing = new THREE.Mesh(horizonGeo, horizonMat);
+  scene.add(horizonRing);
+
+  // --- 28-BIOME FRACTAL TERRAIN WITH NATURAL ECOTONE BLENDING ---
+  const terrainSize = 720;
+  const terrainSegs = 220;
+  const terrainGeo = track(
+    new THREE.PlaneGeometry(terrainSize, terrainSize, terrainSegs, terrainSegs),
+  );
+  terrainGeo.rotateX(-Math.PI / 2);
+
+  const posAttr = terrainGeo.attributes.position;
+  const colors = new Float32Array(posAttr.count * 3);
+
+  const cPinesMoss = new THREE.Color(0x36663d);
+  const cPinesTrail = new THREE.Color(0x9a8462);
+  const cStonesGrass = new THREE.Color(0x4a6658);
+  const cDownsMeadow = new THREE.Color(0x4e8648);
+  const cSnow = new THREE.Color(0xd2e6f4);
+  const cSnowTrail = new THREE.Color(0x88a4b8);
+  const cGlacierIce = new THREE.Color(0x3c84a8);
+  const cSpringsTravertine = new THREE.Color(0x6e887e);
+  const cCanyonRed = new THREE.Color(0x9c4c30);
+  const cCanyonTrail = new THREE.Color(0xc87d52);
+  const cVolcanicAsh = new THREE.Color(0x281918);
+  const cVolcanicTrail = new THREE.Color(0x523228);
+  const cCavernFloor = new THREE.Color(0x222634);
+  const cBayouMud = new THREE.Color(0x213b29);
+  const cSteppeGrass = new THREE.Color(0x7c8a48);
+  const cDesertSand = new THREE.Color(0xc29c68);
+  const cSaltFlat = new THREE.Color(0xaab8c8);
+  const cMoorHeather = new THREE.Color(0x583c72);
+  const cBirchGold = new THREE.Color(0x8a6434);
+  const cBambooFloor = new THREE.Color(0x2e5e3e);
+  const cRedwoodDuff = new THREE.Color(0x4e3224);
+  const cFungiFloor = new THREE.Color(0x1f3c42);
+  const cRuinsMoss = new THREE.Color(0x465c56);
+  const cBeachSand = new THREE.Color(0xc8bfa8);
+  const cWatchersFloor = new THREE.Color(0x281e24);
+  const tmpCol = new THREE.Color();
+  const trailCol = new THREE.Color();
+
+  const tmpCol2 = new THREE.Color();
+  const sampleBiomeGround = (
+    zId: ForestZone,
+    n: number,
+    outGround: THREE.Color,
+    outTrail: THREE.Color,
+  ) => {
+    outTrail.copy(cPinesTrail);
+    if (zId === 'pines')
+      outGround.copy(cPinesMoss).multiplyScalar(0.65 + n * 0.55);
+    else if (zId === 'clearing')
+      outGround.copy(cStonesGrass).multiplyScalar(0.7 + n * 0.45);
+    else if (zId === 'downs')
+      outGround.copy(cDownsMeadow).multiplyScalar(0.72 + n * 0.48);
+    else if (zId === 'peaks' || zId === 'cloudsea') {
+      outGround.copy(cSnow).multiplyScalar(0.84 + n * 0.22);
+      outTrail.copy(cSnowTrail);
+    } else if (zId === 'glacier') {
+      outGround.copy(cGlacierIce).multiplyScalar(0.76 + n * 0.35);
+      outTrail.copy(cSnow);
+    } else if (zId === 'springs')
+      outGround.copy(cSpringsTravertine).multiplyScalar(0.75 + n * 0.4);
+    else if (zId === 'canyon') {
+      outGround.copy(cCanyonRed).multiplyScalar(0.72 + n * 0.45);
+      outTrail.copy(cCanyonTrail);
+    } else if (zId === 'caldera') {
+      outGround.copy(cVolcanicAsh).multiplyScalar(0.75 + n * 0.55);
+      outTrail.copy(cVolcanicTrail);
+    } else if (zId === 'cavern') {
+      outGround.copy(cCavernFloor).multiplyScalar(0.72 + n * 0.45);
+      outTrail.copy(cCavernFloor).multiplyScalar(1.3);
+    } else if (zId === 'bayou' || zId === 'willow' || zId === 'jungleriver') {
+      outGround.copy(cBayouMud).multiplyScalar(0.65 + n * 0.55);
+      outTrail.copy(cPinesTrail).multiplyScalar(0.72);
+    } else if (zId === 'steppe')
+      outGround.copy(cSteppeGrass).multiplyScalar(0.74 + n * 0.42);
+    else if (zId === 'dunes') {
+      outGround.copy(cDesertSand).multiplyScalar(0.76 + n * 0.36);
+      outTrail.copy(cDesertSand).multiplyScalar(1.1);
+    } else if (zId === 'saltflats') {
+      outGround.copy(cSaltFlat).multiplyScalar(0.86 + n * 0.2);
+      outTrail.copy(cSaltFlat);
+    } else if (zId === 'moor')
+      outGround.copy(cMoorHeather).multiplyScalar(0.72 + n * 0.48);
+    else if (zId === 'birch')
+      outGround.copy(cBirchGold).multiplyScalar(0.72 + n * 0.45);
+    else if (zId === 'bamboo')
+      outGround.copy(cBambooFloor).multiplyScalar(0.68 + n * 0.5);
+    else if (zId === 'redwood')
+      outGround.copy(cRedwoodDuff).multiplyScalar(0.7 + n * 0.45);
+    else if (zId === 'fungi')
+      outGround.copy(cFungiFloor).multiplyScalar(0.72 + n * 0.5);
+    else if (zId === 'ruins' || zId === 'waterfall')
+      outGround.copy(cRuinsMoss).multiplyScalar(0.72 + n * 0.45);
+    else if (
+      zId === 'cove' ||
+      zId === 'seastacks' ||
+      zId === 'lagoon' ||
+      zId === 'ocean'
+    ) {
+      outGround.copy(cBeachSand).multiplyScalar(0.78 + n * 0.3);
+      outTrail.copy(cBeachSand).multiplyScalar(1.06);
+    } else {
+      outGround.copy(cWatchersFloor).multiplyScalar(0.7 + n * 0.5);
+      outTrail.copy(cPinesTrail).multiplyScalar(0.75);
+    }
+  };
+
+  const dummyTrail2 = new THREE.Color();
+  const cSlopeRock = new THREE.Color(0x5a6268);
+  for (let i = 0; i < posAttr.count; i++) {
+    const x = posAttr.getX(i);
+    const z = posAttr.getZ(i);
+    const y = pathData.getTerrainHeight(x, z);
+    posAttr.setY(i, y);
+
+    const blend = pathData.getZoneBlendAtXZ(x, z);
+    const distToPath = pathData.getDistanceToPath(x, z);
+    const trailW = pathData.getTrailWidthAt(x, z);
+    const pathFactor = Math.pow(Math.max(0, 1 - distToPath / trailW), 1.45);
+    const n = 0.5 + 0.5 * fbm2D(x * 0.14, z * 0.14, 3);
+
+    sampleBiomeGround(blend.primary, n, tmpCol, trailCol);
+    if (blend.blendWeight > 0.01) {
+      sampleBiomeGround(blend.secondary, n, tmpCol2, dummyTrail2);
+      tmpCol.lerp(tmpCol2, blend.blendWeight);
+      trailCol.lerp(dummyTrail2, blend.blendWeight);
+    }
+
+    // V17 Slope-Aware Geological Shading: steep grades expose stratified rock, hollows gather damp humus
+    const hx = pathData.getTerrainHeight(x + 1.5, z);
+    const hz = pathData.getTerrainHeight(x, z + 1.5);
+    const slopeMag = Math.hypot(hx - y, hz - y) / 1.5;
+    if (slopeMag > 0.36) {
+      const rockMix = Math.min(0.62, (slopeMag - 0.36) * 1.15);
+      tmpCol.lerp(cSlopeRock, rockMix);
+    }
+
+    tmpCol.lerp(trailCol, pathFactor * 0.85);
+    colors[i * 3] = tmpCol.r;
+    colors[i * 3 + 1] = tmpCol.g;
+    colors[i * 3 + 2] = tmpCol.b;
+  }
+
+  terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  terrainGeo.computeVertexNormals();
+
+  const terrainMat = track(
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.04,
+      flatShading: false,
+    }),
+  );
+  const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+  terrainMesh.receiveShadow = true;
+  scene.add(terrainMesh);
+
+  const zoneT = (id: ForestZone, frac: number) =>
+    (ZONE_BY_ID[id].progressStart + frac / ZONE_COUNT) % 1;
+
+  // --- SIGNATURE FLUID & DREAMLIKE SURFACES ---
+  const waterMirror = track(new PlanarWaterMirror(pathData.bayouCenter, 17.5));
+  scene.add(waterMirror.mesh);
+
+  const gerstnerOcean = track(
+    createGerstnerOceanMesh(pathData.coveOceanCenter),
+  );
+  scene.add(gerstnerOcean.mesh);
+
+  const stacksOcean = track(createGerstnerOceanMesh(pathData.seaStacksCenter));
+  scene.add(stacksOcean.mesh);
+
+  const binghamLava = track(createBinghamLavaMesh(pathData.calderaLavaCenter));
+  scene.add(binghamLava.mesh);
+
+  const saltFlatsMesh = track(
+    createMirrorSaltFlatsMesh(pathData.saltFlatsCenter),
+  );
+  scene.add(saltFlatsMesh.mesh);
+
+  const hotSpringsMesh = track(
+    createGeothermalSpringsMesh(pathData.springsCenter),
+  );
+  scene.add(hotSpringsMesh.mesh);
+  const springsGlow = new THREE.PointLight(0x4ef0e0, 26, 32, 1.4);
+  springsGlow.position
+    .copy(pathData.springsCenter)
+    .add(new THREE.Vector3(0, 2.2, 0));
+  scene.add(springsGlow);
+
+  const cloudSeaMesh = track(createCloudSeaMesh(pathData.cloudSeaCenter));
+  scene.add(cloudSeaMesh.mesh);
+
+  // V14: Pelagic Deep Open Ocean, Emerald Jungle River, Coral Lagoon, Waterfall Gorge, Geothermal Geyser & Marine Wildlife!
+  const pelagicOcean = track(createPelagicOceanMesh(pathData.oceanCenter));
+  scene.add(pelagicOcean.mesh);
+
+  const jungleRiverMesh = track(
+    createJungleRiverMesh(pathData.jungleRiverCenter),
+  );
+  scene.add(jungleRiverMesh.mesh);
+
+  const coralLagoonMesh = track(createCoralLagoonMesh(pathData.lagoonCenter));
+  scene.add(coralLagoonMesh.mesh);
+
+  const waterfallSystem = track(createWaterfallMesh(pathData.waterfallCenter));
+  scene.add(waterfallSystem.group);
+  const waterfallGlow = new THREE.PointLight(0x7cd8ff, 22, 34, 1.4);
+  waterfallGlow.position
+    .copy(pathData.waterfallCenter)
+    .add(new THREE.Vector3(0, 6.5, 0));
+  scene.add(waterfallGlow);
+
+  const geothermalGeyser = track(
+    createGeothermalGeyserPlume(
+      pathData.springsCenter.clone().add(new THREE.Vector3(3.5, 0.1, -2.5)),
+    ),
+  );
+  scene.add(geothermalGeyser.group);
+
+  const marineWildlife = track(
+    createMarineWildlifeSystem(pathData.oceanCenter, pathData.lagoonCenter),
+  );
+  scene.add(marineWildlife.group);
+
+  // Mathematical buoyant thermal volcanic flame plumes along Obsidian Caldera vents!
+  const flameVents: THREE.Vector3[] = [];
+  for (let v = 0; v < 7; v++) {
+    const t = zoneT('caldera', 0.12 + v * 0.12);
+    const pt = pathData.curve.getPointAt(t);
+    const tang = pathData.curve.getTangentAt(t).normalize();
+    const rt = new THREE.Vector3(-tang.z, 0, tang.x).normalize();
+    const side = v % 2 === 0 ? -1 : 1;
+    const vx = pt.x + rt.x * side * (3.6 + (v % 3) * 1.4);
+    const vz = pt.z + rt.z * side * (3.6 + (v % 3) * 1.4);
+    flameVents.push(
+      new THREE.Vector3(vx, pathData.getTerrainHeight(vx, vz) - 0.1, vz),
+    );
+  }
+  const volcanicFlames = track(createVolcanicFlamePlumes(flameVents));
+  scene.add(volcanicFlames.group);
+
+  // Strong flickering crimson-amber volcanic uplights bathing the Caldera basalt walls!
+  const lavaGlow = new THREE.PointLight(0xff5e18, 68, 48, 1.2);
+  lavaGlow.position
+    .copy(pathData.calderaLavaCenter)
+    .add(new THREE.Vector3(0, 4.2, 0));
+  scene.add(lavaGlow);
+  const lavaGlow2 = new THREE.PointLight(0xff3810, 48, 42, 1.25);
+  lavaGlow2.position.copy(flameVents[3]).add(new THREE.Vector3(0, 3.6, 0));
+  scene.add(lavaGlow2);
+
+  // --- ENCLOSED CAVE TUNNELS: ECHOING CAVERN + GLACIAL ICE CAVE ---
+  const caveArchGeo = track(createVaultedCaveArchGeometry(467));
+  const caveMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x262a3a,
+      roughness: 0.94,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const glacierArchMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x4ca8d8,
+      emissive: 0x164a78,
+      emissiveIntensity: 0.65,
+      roughness: 0.25,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const stalGeo = track(createStalactiteGeometry(487));
+  const crystalGeo = track(createCrystalClusterGeometry(509));
+  const crystalMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x98e6ff,
+      emissive: 0x5c42e8,
+      emissiveIntensity: 1.35,
+      roughness: 0.18,
+      metalness: 0.3,
+    }),
+  );
+  const glowwormMat = track(new THREE.MeshBasicMaterial({ color: 0x64f4ff }));
+  const glowwormGeo = track(new THREE.CylinderGeometry(0.015, 0.015, 1.6, 4));
+
+  for (let c = 0; c < 11; c++) {
+    // Echoing Cavern arches + stalactites + crystals + glowworms
+    const t = zoneT('cavern', 0.06 + c * 0.085);
+    const pt = pathData.curve.getPointAt(t);
+    const tang = pathData.curve.getTangentAt(t).normalize();
+    const arch = new THREE.Mesh(caveArchGeo, caveMat);
+    arch.position.set(pt.x, pt.y - 0.5, pt.z);
+    arch.rotation.y = Math.atan2(tang.x, tang.z);
+    scene.add(arch);
+
+    for (let s = 0; s < 3; s++) {
+      const rt = new THREE.Vector3(-tang.z, 0, tang.x).normalize();
+      const off = (s - 1) * 2.2 + (rng() - 0.5) * 0.8;
+      const sx = pt.x + rt.x * off;
+      const sz = pt.z + rt.z * off;
+      const stal = new THREE.Mesh(stalGeo, caveMat);
+      stal.position.set(sx, pt.y + 6.4, sz);
+      stal.scale.setScalar(0.6 + rng() * 0.7);
+      scene.add(stal);
+      if (s === 1) {
+        const gw = new THREE.Mesh(glowwormGeo, glowwormMat);
+        gw.position.set(sx + 0.4, pt.y + 5.2, sz);
+        scene.add(gw);
+      }
+    }
+    if (c % 2 === 0) {
+      const rt = new THREE.Vector3(-tang.z, 0, tang.x).normalize();
+      const side = c % 4 === 0 ? -1 : 1;
+      const cx = pt.x + rt.x * side * 3.8;
+      const cz = pt.z + rt.z * side * 3.8;
+      const cy = pathData.getTerrainHeight(cx, cz);
+      const cryst = new THREE.Mesh(crystalGeo, crystalMat);
+      cryst.position.set(cx, cy, cz);
+      cryst.scale.setScalar(0.9 + rng() * 0.7);
+      scene.add(cryst);
+      const cLight = new THREE.PointLight(
+        c % 4 === 0 ? 0x62e8ff : 0x9c68ff,
+        14,
+        18,
+        1.5,
+      );
+      cLight.position.set(cx, cy + 1.2, cz);
+      scene.add(cLight);
+    }
+
+    // Glacial Ice Cave translucent sapphire arches + glowing ice crystals
+    const gt = zoneT('glacier', 0.06 + c * 0.085);
+    const gpt = pathData.curve.getPointAt(gt);
+    const gtang = pathData.curve.getTangentAt(gt).normalize();
+    const gArch = new THREE.Mesh(caveArchGeo, glacierArchMat);
+    gArch.position.set(gpt.x, gpt.y - 0.5, gpt.z);
+    gArch.rotation.y = Math.atan2(gtang.x, gtang.z);
+    scene.add(gArch);
+    if (c % 3 === 0) {
+      const gl = new THREE.PointLight(0x52dcff, 18, 22, 1.4);
+      gl.position.set(gpt.x, gpt.y + 3.2, gpt.z);
+      scene.add(gl);
+    }
+  }
+
+  // Shared scratch transform for instanced biome placement
+  const dummy = new THREE.Object3D();
+
+  // --- RED-ROCK CANYON STRATIFIED SANDSTONE WALLS ---
+  const canyonWallGeo = track(createStratifiedCanyonWallGeometry(443));
+  const canyonWallMat = track(
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
+  );
+  const canyonWallMesh = new THREE.InstancedMesh(
+    canyonWallGeo,
+    canyonWallMat,
+    38,
+  );
+  canyonWallMesh.castShadow = true;
+  let cwIdx = 0;
+  for (let i = 0; i < 400 && cwIdx < 38; i++) {
+    const t = zoneT('canyon', 0.05 + rng() * 0.9);
+    const pt = pathData.curve.getPointAt(t);
+    const tang = pathData.curve.getTangentAt(t).normalize();
+    const rt = new THREE.Vector3(-tang.z, 0, tang.x).normalize();
+    const side = i % 2 === 0 ? -1 : 1;
+    const dist = 4.6 + rng() * 11.5;
+    const wx = pt.x + rt.x * side * dist;
+    const wz = pt.z + rt.z * side * dist;
+    if (pathData.getDistanceToPath(wx, wz) < 3.8) continue;
+    dummy.position.set(wx, pathData.getTerrainHeight(wx, wz) - 1.0, wz);
+    dummy.scale.set(0.8 + rng() * 1.1, 0.75 + rng() * 1.15, 0.8 + rng() * 1.1);
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    canyonWallMesh.setMatrixAt(cwIdx++, dummy.matrix);
+  }
+  canyonWallMesh.count = cwIdx;
+  canyonWallMesh.instanceMatrix.needsUpdate = true;
+  scene.add(canyonWallMesh);
+
+  // --- NEW BIOME SIGNATURE LANDMARKS (Instanced for 60 FPS!) ---
+  // Shared GPU Vertex-Shader Traveling Wind Wave uniforms (0.0ms CPU cost!)
+  const gpuWindUniforms = {
+    uWindTime: { value: 0 },
+    uWindX: { value: 0.6 },
+    uWindZ: { value: 0.2 },
+  };
+  const applyGpuWind = (mat: THREE.MeshStandardMaterial, swayScale = 0.045) => {
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWindTime = gpuWindUniforms.uWindTime;
+      shader.uniforms.uWindX = gpuWindUniforms.uWindX;
+      shader.uniforms.uWindZ = gpuWindUniforms.uWindZ;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           uniform float uWindTime;
+           uniform float uWindX;
+           uniform float uWindZ;`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           float hWeight = pow(max(0.0, position.y), 1.35) * ${swayScale.toFixed(4)};
+           float wPhase = sin(position.x * 0.35 + position.z * 0.25 - uWindTime * 2.1);
+           transformed.x += uWindX * hWeight * (0.6 + 0.4 * wPhase);
+           transformed.z += uWindZ * hWeight * (0.6 + 0.4 * wPhase);`,
+        );
+    };
+  };
+
+  // Bamboo Hollow: 2 distinct Euler-Bernoulli curved bamboo archetypes + GPU wind + glowing lanterns!
+  const bambooGeoA = track(createBambooClusterGeometry(601));
+  const bambooGeoB = track(createBambooClusterGeometry(613));
+  const bambooMat = track(
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.45,
+      emissive: 0x1e4e2c,
+      emissiveIntensity: 0.55,
+    }),
+  );
+  applyGpuWind(bambooMat, 0.022);
+  const bambooMeshA = new THREE.InstancedMesh(bambooGeoA, bambooMat, 80);
+  const bambooMeshB = new THREE.InstancedMesh(bambooGeoB, bambooMat, 80);
+  bambooMeshA.castShadow = true;
+  bambooMeshA.receiveShadow = true;
+  bambooMeshB.castShadow = true;
+  bambooMeshB.receiveShadow = true;
+  let bmA = 0,
+    bmB = 0;
+  for (let i = 0; i < 480 && bmA + bmB < 160; i++) {
+    const t = zoneT('bamboo', 0.01 + rng() * 0.98);
+    const pt = pathData.curve.getPointAt(t);
+    const tang = pathData.curve.getTangentAt(t).normalize();
+    const rt = new THREE.Vector3(-tang.z, 0, tang.x).normalize();
+    const side = i % 2 === 0 ? -1 : 1;
+    const lat = 2.4 + rng() * 8.5;
+    const bx = pt.x + rt.x * side * lat + (rng() - 0.5) * 2.0;
+    const bz = pt.z + rt.z * side * lat + (rng() - 0.5) * 2.0;
+    if (pathData.getDistanceToPath(bx, bz) < 2.2) continue;
+    dummy.position.set(bx, pathData.getTerrainHeight(bx, bz) - 0.1, bz);
+    dummy.scale.set(
+      0.88 + rng() * 0.42,
+      0.92 + rng() * 0.58,
+      0.88 + rng() * 0.42,
+    );
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    if ((bmA + bmB) % 2 === 0 && bmA < 80)
+      bambooMeshA.setMatrixAt(bmA++, dummy.matrix);
+    else if (bmB < 80) bambooMeshB.setMatrixAt(bmB++, dummy.matrix);
+  }
+  bambooMeshA.count = bmA;
+  bambooMeshB.count = bmB;
+  bambooMeshA.instanceMatrix.needsUpdate = true;
+  bambooMeshB.instanceMatrix.needsUpdate = true;
+  scene.add(bambooMeshA, bambooMeshB);
+
+  // Visible glowing warm amber paper-lantern orbs + generous warm pools along Bamboo Hollow!
+  const bambooLanternGeo = track(new THREE.SphereGeometry(0.38, 10, 8));
+  const bambooLanternMat = track(
+    new THREE.MeshBasicMaterial({ color: 0xffd880 }),
+  );
+  for (let l = 0; l < 8; l++) {
+    const t = zoneT('bamboo', 0.08 + l * 0.12);
+    const lpt = pathData.curve.getPointAt(t);
+    const tang = pathData.curve.getTangentAt(t).normalize();
+    const rt = new THREE.Vector3(-tang.z, 0, tang.x).normalize();
+    const side = l % 2 === 0 ? 1 : -1;
+    const lx = lpt.x + rt.x * side * 3.1;
+    const lz = lpt.z + rt.z * side * 3.1;
+    const ly = pathData.getTerrainHeight(lx, lz) + 3.2;
+    const orb = new THREE.Mesh(bambooLanternGeo, bambooLanternMat);
+    orb.position.set(lx, ly, lz);
+    scene.add(orb);
+    const lantern = new THREE.PointLight(0xffbe52, 95, 36, 1.25);
+    lantern.position.set(lx, ly, lz);
+    scene.add(lantern);
+  }
+
+  // Redwood Cathedral: Dense striated cinnamon/charcoal trunks lining BOTH sides of the trail + fog shafts!
+  const redwoodGeo = track(createFlutedRedwoodGeometry(617));
+  const redwoodMat = track(
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.82,
+      emissive: 0x26120a,
+      emissiveIntensity: 0.42,
+    }),
+  );
+  const redwoodMesh = new THREE.InstancedMesh(redwoodGeo, redwoodMat, 88);
+  redwoodMesh.castShadow = true;
+  redwoodMesh.receiveShadow = true;
+  let rwIdx = 0;
+  for (let i = 0; i < 360 && rwIdx < 88; i++) {
+    const t = zoneT('redwood', 0.02 + rng() * 0.96);
+    const pt = pathData.curve.getPointAt(t);
+    const tang = pathData.curve.getTangentAt(t).normalize();
+    const rt = new THREE.Vector3(-tang.z, 0, tang.x).normalize();
+    const side = i % 2 === 0 ? -1 : 1;
+    const lat = 4.2 + rng() * 14.5;
+    const rx = pt.x + rt.x * side * lat + (rng() - 0.5) * 3.0;
+    const rz = pt.z + rt.z * side * lat + (rng() - 0.5) * 3.0;
+    if (pathData.getDistanceToPath(rx, rz) < 3.8) continue;
+    dummy.position.set(rx, pathData.getTerrainHeight(rx, rz) - 0.3, rz);
+    dummy.scale.set(
+      0.85 + rng() * 0.55,
+      0.95 + rng() * 0.45,
+      0.85 + rng() * 0.55,
+    );
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    redwoodMesh.setMatrixAt(rwIdx++, dummy.matrix);
+  }
+  redwoodMesh.count = rwIdx;
+  redwoodMesh.instanceMatrix.needsUpdate = true;
+  scene.add(redwoodMesh);
+
+  // Slanted backlit moonlit volumetric fog shafts piercing Redwood Cathedral so trunks pop in silhouette!
+  const shaftGeo = track(new THREE.ConeGeometry(3.6, 26, 10, 1, true));
+  const shaftMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0x9ad8e8,
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  for (let s = 0; s < 8; s++) {
+    const spt = pathData.curve.getPointAt(zoneT('redwood', 0.08 + s * 0.115));
+    const shaft = new THREE.Mesh(shaftGeo, shaftMat);
+    shaft.position.set(spt.x + (s % 2 === 0 ? 4.2 : -4.2), spt.y + 10.5, spt.z);
+    shaft.rotation.set(0.24, 0, s % 2 === 0 ? -0.32 : 0.32);
+    scene.add(shaft);
+  }
+
+  // Populate Sparser Biomes: Wildflower Tufts (Rolling Downs & Lavender Moor), Desert Agave (Canyon & Dunes),
+  // L-System Staghorn Coral (Coral Lagoon), Framing Waterfall Gorge Cliffs, & Cloud-Sea Mountain-Peak Islands!
+  const flowerGeo = track(createWildflowerTuftGeometry(709));
+  const flowerMat = track(
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 }),
+  );
+  const flowerMesh = new THREE.InstancedMesh(flowerGeo, flowerMat, 140);
+  const fCol = new THREE.Color();
+  let flIdx = 0;
+  for (let i = 0; i < 420 && flIdx < 140; i++) {
+    const isMoor = i % 2 === 0;
+    const pt = pathData.curve.getPointAt(
+      zoneT(isMoor ? 'moor' : 'downs', 0.04 + rng() * 0.92),
+    );
+    const a = rng() * Math.PI * 2;
+    const r = 2.8 + rng() * 14;
+    const fx = pt.x + Math.cos(a) * r;
+    const fz = pt.z + Math.sin(a) * r;
+    if (pathData.getDistanceToPath(fx, fz) < 2.4) continue;
+    dummy.position.set(fx, pathData.getTerrainHeight(fx, fz) - 0.04, fz);
+    dummy.scale.setScalar(0.8 + rng() * 0.95);
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    flowerMesh.setMatrixAt(flIdx, dummy.matrix);
+    fCol.setHex(
+      isMoor
+        ? i % 4 === 0
+          ? 0xc492ff
+          : 0x8c56d8
+        : i % 3 === 0
+          ? 0xffe88a
+          : i % 3 === 1
+            ? 0xeef4e8
+            : 0x88d4ff,
+    );
+    flowerMesh.setColorAt(flIdx, fCol);
+    flIdx++;
+  }
+  flowerMesh.count = flIdx;
+  flowerMesh.instanceMatrix.needsUpdate = true;
+  if (flowerMesh.instanceColor) flowerMesh.instanceColor.needsUpdate = true;
+  scene.add(flowerMesh);
+
+  const agaveGeo = track(createDesertAgaveGeometry(727));
+  const agaveMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x5c8c64, roughness: 0.85 }),
+  );
+  const agaveMesh = new THREE.InstancedMesh(agaveGeo, agaveMat, 60);
+  let agIdx = 0;
+  for (let i = 0; i < 240 && agIdx < 60; i++) {
+    const zTarget: ForestZone = i % 2 === 0 ? 'canyon' : 'dunes';
+    const pt = pathData.curve.getPointAt(zoneT(zTarget, 0.05 + rng() * 0.9));
+    const a = rng() * Math.PI * 2;
+    const r = 3.2 + rng() * 14;
+    const ax = pt.x + Math.cos(a) * r;
+    const az = pt.z + Math.sin(a) * r;
+    if (pathData.getDistanceToPath(ax, az) < 2.8) continue;
+    dummy.position.set(ax, pathData.getTerrainHeight(ax, az) - 0.05, az);
+    dummy.scale.setScalar(0.75 + rng() * 0.85);
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    agaveMesh.setMatrixAt(agIdx++, dummy.matrix);
+  }
+  agaveMesh.count = agIdx;
+  agaveMesh.instanceMatrix.needsUpdate = true;
+  scene.add(agaveMesh);
+
+  // L-System Staghorn Coral Reefs (Bioluminescent Coral Lagoon)
+  const coralGeo = track(createStaghornCoralGeometry(743));
+  const coralMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xff88a8,
+      emissive: 0x381428,
+      emissiveIntensity: 0.5,
+      roughness: 0.72,
+    }),
+  );
+  const coralMesh = new THREE.InstancedMesh(coralGeo, coralMat, 48);
+  const coralTint = new THREE.Color();
+  for (let i = 0; i < 48; i++) {
+    const a = rng() * Math.PI * 2;
+    const r = 4.5 + rng() * 18;
+    const cx = pathData.lagoonCenter.x + Math.cos(a) * r;
+    const cz = pathData.lagoonCenter.z + Math.sin(a) * r;
+    dummy.position.set(cx, pathData.lagoonCenter.y - 0.8, cz);
+    dummy.scale.setScalar(0.85 + rng() * 1.15);
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    coralMesh.setMatrixAt(i, dummy.matrix);
+    coralTint.setHex(
+      i % 3 === 0 ? 0xff7aa8 : i % 3 === 1 ? 0x52f2e0 : 0xffb478,
+    );
+    coralMesh.setColorAt(i, coralTint);
+  }
+  coralMesh.instanceMatrix.needsUpdate = true;
+  if (coralMesh.instanceColor) coralMesh.instanceColor.needsUpdate = true;
+  scene.add(coralMesh);
+
+  // Cloud-Sea Overlook ridged-multifractal snow-capped alpine spire islands!
+  const peakIslandGeoA = track(createAlpineSpireIslandGeometry(761));
+  const peakIslandGeoB = track(createAlpineSpireIslandGeometry(773));
+  const peakIslandMat = track(
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }),
+  );
+  for (let p = 0; p < 7; p++) {
+    const a = (p / 7) * Math.PI * 2 + 0.4;
+    const r = 24 + (p % 3) * 14;
+    const isl = new THREE.Mesh(
+      p % 2 === 0 ? peakIslandGeoA : peakIslandGeoB,
+      peakIslandMat,
+    );
+    isl.position.set(
+      pathData.cloudSeaCenter.x + Math.cos(a) * r,
+      pathData.cloudSeaCenter.y + 4.5 + (p % 3) * 3.0,
+      pathData.cloudSeaCenter.z + Math.sin(a) * r,
+    );
+    isl.scale.set(
+      0.8 + (p % 2) * 0.5,
+      0.9 + (p % 3) * 0.35,
+      0.8 + (p % 2) * 0.4,
+    );
+    isl.rotation.y = p * 1.1;
+    scene.add(isl);
+  }
+
+  // Biome Micro-Details: Echoing Cavern glowing mineral pool + Geothermal Springs 3D travertine rim + Cove driftwood
+  const cavPoolGeo = track(new THREE.CircleGeometry(7.2, 24));
+  cavPoolGeo.rotateX(-Math.PI / 2);
+  const cavPoolMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x38d8f0,
+      emissive: 0x165c78,
+      emissiveIntensity: 0.95,
+      roughness: 0.14,
+      metalness: 0.35,
+    }),
+  );
+  const cavPool = new THREE.Mesh(cavPoolGeo, cavPoolMat);
+  cavPool.position.set(
+    pathData.cavernCenter.x,
+    pathData.cavernCenter.y + 0.08,
+    pathData.cavernCenter.z,
+  );
+  scene.add(cavPool);
+
+  const travRimGeo = track(new THREE.TorusGeometry(13.8, 0.55, 7, 28));
+  travRimGeo.rotateX(Math.PI * 0.5);
+  const travRimMat = track(
+    new THREE.MeshStandardMaterial({ color: 0xbcb29a, roughness: 0.88 }),
+  );
+  const travRim = new THREE.Mesh(travRimGeo, travRimMat);
+  travRim.position.set(
+    pathData.springsCenter.x,
+    pathData.springsCenter.y + 0.12,
+    pathData.springsCenter.z,
+  );
+  scene.add(travRim);
+
+  // Framing Stratified Wet Gorge Cliffs at Misty Waterfall Gorge
+  for (let w = 0; w < 6; w++) {
+    const side = w % 2 === 0 ? -1 : 1;
+    const cl = new THREE.Mesh(canyonWallGeo, canyonWallMat);
+    cl.position.set(
+      pathData.waterfallCenter.x + side * (7.5 + (w % 3) * 3.5),
+      pathData.waterfallCenter.y - 1.5,
+      pathData.waterfallCenter.z + (w - 3) * 4.5,
+    );
+    cl.scale.set(1.3, 1.85, 1.3);
+    scene.add(cl);
+  }
+
+  // Weeping Willow Marsh parabolic curtain trees
+  const willowArch = createWeepingWillowGeometry(631);
+  track(willowArch.wood);
+  track(willowArch.foliage);
+  const willowWoodMesh = new THREE.InstancedMesh(
+    willowArch.wood,
+    track(new THREE.MeshStandardMaterial({ color: 0x5c4a3c, roughness: 0.9 })),
+    24,
+  );
+  const willowFolMesh = new THREE.InstancedMesh(
+    willowArch.foliage,
+    track(new THREE.MeshStandardMaterial({ color: 0x58a678, roughness: 0.88 })),
+    24,
+  );
+  let wlIdx = 0;
+  for (let i = 0; i < 200 && wlIdx < 24; i++) {
+    const pt = pathData.curve.getPointAt(zoneT('willow', 0.05 + rng() * 0.9));
+    const a = rng() * Math.PI * 2;
+    const r = 4.8 + rng() * 15;
+    const wx = pt.x + Math.cos(a) * r;
+    const wz = pt.z + Math.sin(a) * r;
+    if (pathData.getDistanceToPath(wx, wz) < 4.2) continue;
+    dummy.position.set(wx, pathData.getTerrainHeight(wx, wz) - 0.1, wz);
+    dummy.scale.setScalar(0.85 + rng() * 0.5);
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    willowWoodMesh.setMatrixAt(wlIdx, dummy.matrix);
+    willowFolMesh.setMatrixAt(wlIdx, dummy.matrix);
+    wlIdx++;
+  }
+  willowWoodMesh.count = wlIdx;
+  willowFolMesh.count = wlIdx;
+  willowWoodMesh.instanceMatrix.needsUpdate = true;
+  willowFolMesh.instanceMatrix.needsUpdate = true;
+  scene.add(willowWoodMesh, willowFolMesh);
+
+  // Mushroom Grotto: 2 Gray-Scott reaction-diffusion spotted giant fungi archetypes!
+  const giantFungiGeoA = track(createGiantFungiGeometry(647));
+  const giantFungiGeoB = track(createGiantFungiGeometry(652));
+  const giantFungiMat = track(
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      emissive: 0x1e6070,
+      emissiveIntensity: 0.65,
+      roughness: 0.52,
+    }),
+  );
+  const giantFungiMeshA = new THREE.InstancedMesh(
+    giantFungiGeoA,
+    giantFungiMat,
+    18,
+  );
+  const giantFungiMeshB = new THREE.InstancedMesh(
+    giantFungiGeoB,
+    giantFungiMat,
+    18,
+  );
+  let fgA = 0,
+    fgB = 0;
+  for (let i = 0; i < 240 && fgA + fgB < 36; i++) {
+    const pt = pathData.curve.getPointAt(zoneT('fungi', 0.05 + rng() * 0.9));
+    const a = rng() * Math.PI * 2;
+    const r = 3.5 + rng() * 14;
+    const fx = pt.x + Math.cos(a) * r;
+    const fz = pt.z + Math.sin(a) * r;
+    if (pathData.getDistanceToPath(fx, fz) < 3.0) continue;
+    dummy.position.set(fx, pathData.getTerrainHeight(fx, fz) - 0.1, fz);
+    dummy.scale.setScalar(0.65 + rng() * 1.1);
+    dummy.rotation.set(
+      (rng() - 0.5) * 0.15,
+      rng() * Math.PI * 2,
+      (rng() - 0.5) * 0.15,
+    );
+    dummy.updateMatrix();
+    if ((fgA + fgB) % 2 === 0 && fgA < 18)
+      giantFungiMeshA.setMatrixAt(fgA++, dummy.matrix);
+    else if (fgB < 18) giantFungiMeshB.setMatrixAt(fgB++, dummy.matrix);
+  }
+  giantFungiMeshA.count = fgA;
+  giantFungiMeshB.count = fgB;
+  giantFungiMeshA.instanceMatrix.needsUpdate = true;
+  giantFungiMeshB.instanceMatrix.needsUpdate = true;
+  scene.add(giantFungiMeshA, giantFungiMeshB);
+  const fungiLight = new THREE.PointLight(0x52f0d4, 24, 30, 1.4);
+  const fungiMid = pathData.curve.getPointAt(ZONE_BY_ID['fungi'].progressMid);
+  fungiLight.position.set(fungiMid.x, fungiMid.y + 3.5, fungiMid.z);
+  scene.add(fungiLight);
+
+  // Sunken Ruins mossy semicircular voussoir stone colonnade arches
+  const ruinsGeo = track(createRuinsArchGeometry(661));
+  const ruinsMat = track(
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
+  );
+  const ruinsMesh = new THREE.InstancedMesh(ruinsGeo, ruinsMat, 14);
+  let rnIdx = 0;
+  for (let i = 0; i < 14; i++) {
+    const t = zoneT('ruins', 0.08 + i * 0.062);
+    const pt = pathData.curve.getPointAt(t);
+    const tang = pathData.curve.getTangentAt(t).normalize();
+    const rt = new THREE.Vector3(-tang.z, 0, tang.x).normalize();
+    const side = i % 3 === 0 ? 0 : i % 2 === 0 ? -1 : 1;
+    const rx = pt.x + rt.x * side * 5.2;
+    const rz = pt.z + rt.z * side * 5.2;
+    dummy.position.set(rx, pathData.getTerrainHeight(rx, rz) - 0.3, rz);
+    dummy.scale.setScalar(0.85 + rng() * 0.45);
+    dummy.rotation.set(
+      0,
+      Math.atan2(tang.x, tang.z) + (side === 0 ? 0 : Math.PI * 0.5),
+      0,
+    );
+    dummy.updateMatrix();
+    ruinsMesh.setMatrixAt(rnIdx++, dummy.matrix);
+  }
+  ruinsMesh.count = rnIdx;
+  ruinsMesh.instanceMatrix.needsUpdate = true;
+  scene.add(ruinsMesh);
+
+  // Tidal Sea Stacks wave-cut coastal notch basalt pillars
+  const seaStackGeo = track(createSeaStackGeometry(677));
+  const seaStackMat = track(
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 }),
+  );
+  const seaStackMesh = new THREE.InstancedMesh(seaStackGeo, seaStackMat, 14);
+  for (let i = 0; i < 14; i++) {
+    const a = rng() * Math.PI * 2;
+    const r = 6 + rng() * 18;
+    const sx = pathData.seaStacksCenter.x + Math.cos(a) * r;
+    const sz = pathData.seaStacksCenter.z + Math.sin(a) * r;
+    dummy.position.set(sx, pathData.seaStacksCenter.y - 2.5, sz);
+    dummy.scale.set(0.7 + rng() * 0.9, 0.7 + rng() * 1.1, 0.7 + rng() * 0.9);
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    seaStackMesh.setMatrixAt(i, dummy.matrix);
+  }
+  seaStackMesh.instanceMatrix.needsUpdate = true;
+  scene.add(seaStackMesh);
+
+  // --- LONELY HORIZON CAMPFIRE BEACON (Whispering Steppe, Zone 8) ---
+  const beaconPos = pathData.steppeCenter
+    .clone()
+    .add(new THREE.Vector3(-12, 0, -9));
+  beaconPos.y = pathData.getTerrainHeight(beaconPos.x, beaconPos.z);
+  const beaconFlame = track(createVolcanicFlamePlumes([beaconPos], 0.62));
+  scene.add(beaconFlame.group);
+  const beaconLight = new THREE.PointLight(0xff9c38, 22, 28, 1.4);
+  beaconLight.position.copy(beaconPos).add(new THREE.Vector3(0, 1.4, 0));
+  scene.add(beaconLight);
+
+  // --- STANDING STONES & MORPHING RELIC (Zone 1) ---
+  const clearingCenter = pathData.clearingCenter;
+  const stoneGeo = track(createFractalStandingStoneGeometry(5.2, 77));
+  const stoneMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xaab8b2,
+      roughness: 0.86,
+      flatShading: false,
+    }),
+  );
+  const standingStones: THREE.Mesh[] = [];
+  for (let i = 0; i < 7; i++) {
+    const angle = (i / 7) * Math.PI * 2 + 0.2;
+    const radius = 6.2 + (rng() - 0.5) * 1.1;
+    const sx = clearingCenter.x + Math.cos(angle) * radius;
+    const sz = clearingCenter.z + Math.sin(angle) * radius;
+    const sy = pathData.getTerrainHeight(sx, sz);
+    const stone = new THREE.Mesh(stoneGeo, stoneMat);
+    const scaleY = 0.78 + rng() * 0.65;
+    stone.scale.set(0.8 + rng() * 0.4, scaleY, 0.7 + rng() * 0.4);
+    stone.position.set(sx, sy + 2.0 * scaleY, sz);
+    stone.rotation.set(
+      (rng() - 0.5) * 0.24,
+      angle + rng() * 0.5,
+      (rng() - 0.5) * 0.2,
+    );
+    stone.castShadow = true;
+    stone.receiveShadow = true;
+    scene.add(stone);
+    standingStones.push(stone);
+  }
+
+  const relicGroup = new THREE.Group();
+  relicGroup.position.set(
+    clearingCenter.x,
+    clearingCenter.y + 4.4,
+    clearingCenter.z,
+  );
+  scene.add(relicGroup);
+
+  const relicMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xdff5ee,
+      emissive: 0x4ad6c0,
+      emissiveIntensity: 0.85,
+      roughness: 0.22,
+      metalness: 0.5,
+    }),
+  );
+  const relicForm0 = new THREE.Mesh(
+    track(createFractalBoulderGeometry(1.4, 91).scale(0.65, 1.85, 0.65)),
+    relicMat,
+  );
+  const relicForm1 = new THREE.Group();
+  const ring1 = new THREE.Mesh(
+    track(new THREE.TorusGeometry(1.8, 0.16, 8, 24)),
+    relicMat,
+  );
+  const ring2 = new THREE.Mesh(
+    track(new THREE.TorusGeometry(1.15, 0.13, 8, 20)),
+    relicMat,
+  );
+  ring2.rotation.x = Math.PI * 0.42;
+  relicForm1.add(ring1, ring2);
+  relicForm1.visible = false;
+  const relicForms: THREE.Object3D[] = [relicForm0, relicForm1];
+  relicGroup.add(relicForm0, relicForm1);
+  let activeRelicForm = 0;
+
+  const monolithGlow = new THREE.PointLight(0x7ef2dc, 20, 30, 1.4);
+  monolithGlow.position.copy(relicGroup.position);
+  scene.add(monolithGlow);
+
+  // --- FRACTAL TREES & BIOME-SPECIFIC LANDMARKS ---
+  const barkMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x7e5c45, roughness: 0.9 }),
+  );
+  const paleBarkMat = track(
+    new THREE.MeshStandardMaterial({ color: 0xbeb7a8, roughness: 0.88 }),
+  );
+  const foliageMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x52946e, roughness: 0.85 }),
+  );
+  applyGpuWind(foliageMat, 0.018);
+  const spanishMossMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x7c9e82, roughness: 0.95 }),
+  );
+
+  const canopyArch = createFractalCanopyTree(101);
+  const birchArch = createFractalCanopyTree(211);
+  const pineArch = createFractalPineTree(307);
+  const cypressArch = createCypressTreeWithMoss(311);
+  track(canopyArch.wood);
+  track(canopyArch.foliage);
+  track(birchArch.wood);
+  track(birchArch.foliage);
+  track(pineArch.wood);
+  track(pineArch.foliage);
+  track(cypressArch.wood);
+  track(cypressArch.foliage);
+  track(cypressArch.moss);
+
+  const treeTint = new THREE.Color();
+
+  interface TreeRec {
+    position: THREE.Vector3;
+    scale: number;
+    rotY: number;
+    leanX: number;
+    leanZ: number;
+    phase: number;
+    zIdx: number;
+  }
+
+  const pineRecs: TreeRec[] = [];
+  const canopyRecs: TreeRec[] = [];
+  const birchRecs: TreeRec[] = [];
+  const cypressRecs: TreeRec[] = [];
+
+  // PATH-RELATIVE TREE SPAWNING: guarantees lush, dense forests along the entire r=274m grand loop!
+  const woodedZones: ForestZone[] = [
+    'pines',
+    'clearing',
+    'downs',
+    'peaks',
+    'bayou',
+    'birch',
+    'watchers',
+    'springs',
+    'jungleriver',
+  ];
+  for (const wZone of woodedZones) {
+    const targetCount =
+      wZone === 'downs' || wZone === 'springs'
+        ? 14
+        : wZone === 'jungleriver' ||
+            wZone === 'pines' ||
+            wZone === 'birch' ||
+            wZone === 'watchers'
+          ? 72
+          : 54;
+    let placed = 0;
+    for (
+      let attempts = 0;
+      attempts < targetCount * 4 && placed < targetCount;
+      attempts++
+    ) {
+      const t = zoneT(wZone, 0.02 + rng() * 0.96);
+      const pt = pathData.curve.getPointAt(t);
+      const tang = pathData.curve.getTangentAt(t).normalize();
+      const rt = new THREE.Vector3(-tang.z, 0, tang.x).normalize();
+      const side = attempts % 2 === 0 ? -1 : 1;
+      const lat = 4.4 + rng() * 20.0;
+      const x = pt.x + rt.x * side * lat + (rng() - 0.5) * 3.0;
+      const z = pt.z + rt.z * side * lat + (rng() - 0.5) * 3.0;
+      if (pathData.getDistanceToPath(x, z) < 4.2) continue;
+      if (Math.hypot(x - clearingCenter.x, z - clearingCenter.z) < 12) continue;
+
+      const zIdx = ZONE_BY_ID[wZone].index;
+      const y = pathData.getTerrainHeight(x, z);
+      const rec: TreeRec = {
+        position: new THREE.Vector3(x, y, z),
+        scale:
+          (wZone === 'watchers' || wZone === 'jungleriver' ? 1.05 : 0.78) +
+          rng() * 0.85,
+        rotY: rng() * Math.PI * 2,
+        leanX: (rng() - 0.5) * 0.08,
+        leanZ: (rng() - 0.5) * 0.08,
+        phase: rng() * Math.PI * 2,
+        zIdx,
+      };
+      if (wZone === 'bayou' || wZone === 'jungleriver') {
+        cypressRecs.push(rec);
+      } else if (wZone === 'peaks') {
+        pineRecs.push(rec);
+      } else if (wZone === 'clearing' || wZone === 'birch') {
+        birchRecs.push(rec);
+      } else if (wZone === 'pines') {
+        if (rng() < 0.7) pineRecs.push(rec);
+        else canopyRecs.push(rec);
+      } else {
+        canopyRecs.push(rec);
+      }
+      placed++;
+    }
+  }
+
+  const swayingGroups: {
+    foliageMesh: THREE.InstancedMesh;
+    records: TreeRec[];
+  }[] = [];
+
+  const mountTreeBucket = (
+    recs: TreeRec[],
+    woodGeo: THREE.BufferGeometry,
+    folGeo: THREE.BufferGeometry,
+    woodMat: THREE.Material,
+    mossGeo?: THREE.BufferGeometry,
+  ) => {
+    if (recs.length === 0) return;
+    const wMesh = new THREE.InstancedMesh(woodGeo, woodMat, recs.length);
+    const fMesh = new THREE.InstancedMesh(folGeo, foliageMat, recs.length);
+    const mMesh = mossGeo
+      ? new THREE.InstancedMesh(mossGeo, spanishMossMat, recs.length)
+      : null;
+    wMesh.castShadow = true;
+    fMesh.castShadow = true;
+
+    for (let i = 0; i < recs.length; i++) {
+      const r = recs[i];
+      dummy.position.copy(r.position);
+      dummy.scale.setScalar(r.scale);
+      dummy.rotation.set(r.leanX, r.rotY, r.leanZ);
+      dummy.updateMatrix();
+      wMesh.setMatrixAt(i, dummy.matrix);
+      fMesh.setMatrixAt(i, dummy.matrix);
+      if (mMesh) mMesh.setMatrixAt(i, dummy.matrix);
+
+      const rId = ZONE_LIST[r.zIdx]?.id;
+      if (rId === 'peaks') {
+        treeTint.setHSL(0.54 + (rng() - 0.5) * 0.04, 0.25, 0.7 + rng() * 0.16);
+      } else if (rId === 'birch') {
+        // Golden-amber autumn birch crowns!
+        treeTint.setHSL(0.11 + (rng() - 0.5) * 0.04, 0.72, 0.52 + rng() * 0.14);
+      } else if (rId === 'bayou') {
+        treeTint.setHSL(0.32 + (rng() - 0.5) * 0.06, 0.34, 0.34 + rng() * 0.14);
+      } else if (rId === 'watchers' && rng() < 0.42) {
+        treeTint.setHSL(0.08 + (rng() - 0.5) * 0.04, 0.45, 0.34 + rng() * 0.12);
+      } else {
+        treeTint.setHSL(0.39 + (rng() - 0.5) * 0.06, 0.4, 0.38 + rng() * 0.14);
+      }
+      fMesh.setColorAt(i, treeTint);
+    }
+    wMesh.instanceMatrix.needsUpdate = true;
+    fMesh.instanceMatrix.needsUpdate = true;
+    if (fMesh.instanceColor) fMesh.instanceColor.needsUpdate = true;
+    if (mMesh) {
+      mMesh.instanceMatrix.needsUpdate = true;
+      scene.add(mMesh);
+    }
+    scene.add(wMesh, fMesh);
+    swayingGroups.push({ foliageMesh: fMesh, records: recs });
+  };
+
+  mountTreeBucket(pineRecs, pineArch.wood, pineArch.foliage, barkMat);
+  mountTreeBucket(canopyRecs, canopyArch.wood, canopyArch.foliage, barkMat);
+  mountTreeBucket(birchRecs, birchArch.wood, birchArch.foliage, paleBarkMat);
+  mountTreeBucket(
+    cypressRecs,
+    cypressArch.wood,
+    cypressArch.foliage,
+    barkMat,
+    cypressArch.moss,
+  );
+
+  // --- ZONE-SPECIFIC SIGNATURE FLORA & LANDMARKS ---
+  // 1. Columnar Hexagonal Basalt Cliffs (Obsidian Caldera, Zone 3)
+  const basaltGeo = track(createBasaltColumnClusterGeometry(353));
+  const basaltMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x26262a,
+      roughness: 0.78,
+      metalness: 0.15,
+    }),
+  );
+  const basaltMesh = new THREE.InstancedMesh(basaltGeo, basaltMat, 42);
+  basaltMesh.castShadow = true;
+  let bIdx = 0;
+  for (let i = 0; i < 600 && bIdx < 42; i++) {
+    const t = zoneT('caldera', 0.05 + rng() * 0.9);
+    const pt = pathData.curve.getPointAt(t);
+    const a = rng() * Math.PI * 2;
+    const r = 4.2 + rng() * 18;
+    const bx = pt.x + Math.cos(a) * r;
+    const bz = pt.z + Math.sin(a) * r;
+    if (pathData.getDistanceToPath(bx, bz) < 3.6) continue;
+    dummy.position.set(bx, pathData.getTerrainHeight(bx, bz) - 0.5, bz);
+    dummy.scale.set(0.8 + rng() * 1.1, 0.7 + rng() * 1.3, 0.8 + rng() * 1.1);
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    basaltMesh.setMatrixAt(bIdx++, dummy.matrix);
+  }
+  basaltMesh.count = bIdx;
+  basaltMesh.instanceMatrix.needsUpdate = true;
+  scene.add(basaltMesh);
+
+  // 2. Branching Saguaro Cacti (Starlit Dunes Desert, Zone 5)
+  const saguaroGeo = track(createSaguaroGeometry(383));
+  const saguaroMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x4b744d, roughness: 0.88 }),
+  );
+  const saguaroMesh = new THREE.InstancedMesh(saguaroGeo, saguaroMat, 36);
+  saguaroMesh.castShadow = true;
+  let sIdx = 0;
+  for (let i = 0; i < 400 && sIdx < 36; i++) {
+    const t = zoneT('dunes', 0.05 + rng() * 0.9);
+    const pt = pathData.curve.getPointAt(t);
+    const a = rng() * Math.PI * 2;
+    const r = 4.5 + rng() * 20;
+    const sx = pt.x + Math.cos(a) * r;
+    const sz = pt.z + Math.sin(a) * r;
+    if (pathData.getDistanceToPath(sx, sz) < 4.2) continue;
+    dummy.position.set(sx, pathData.getTerrainHeight(sx, sz) - 0.1, sz);
+    dummy.scale.setScalar(0.7 + rng() * 0.75);
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    saguaroMesh.setMatrixAt(sIdx++, dummy.matrix);
+  }
+  saguaroMesh.count = sIdx;
+  saguaroMesh.instanceMatrix.needsUpdate = true;
+  scene.add(saguaroMesh);
+
+  // 3. Cypress Knees, Cattail Reeds & Floating Lily Pads (The Cypress Bayou, Zone 4)
+  const kneeGeo = track(createCypressKneeGeometry(337));
+  const kneeMesh = new THREE.InstancedMesh(kneeGeo, barkMat, 48);
+  for (let i = 0; i < 48; i++) {
+    const a = rng() * Math.PI * 2;
+    const r = 3.5 + rng() * 14;
+    const kx = pathData.bayouCenter.x + Math.cos(a) * r;
+    const kz = pathData.bayouCenter.z + Math.sin(a) * r;
+    dummy.position.set(
+      kx,
+      Math.min(pathData.bayouCenter.y - 0.1, pathData.getTerrainHeight(kx, kz)),
+      kz,
+    );
+    dummy.scale.setScalar(0.7 + rng() * 0.9);
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    kneeMesh.setMatrixAt(i, dummy.matrix);
+  }
+  kneeMesh.instanceMatrix.needsUpdate = true;
+  scene.add(kneeMesh);
+
+  const lilyGeo = track(createLilyPadGeometry());
+  const lilyMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x3b6e3c, roughness: 0.7 }),
+  );
+  const lilyMesh = new THREE.InstancedMesh(lilyGeo, lilyMat, 42);
+  for (let i = 0; i < 42; i++) {
+    const a = rng() * Math.PI * 2;
+    const r = 2.0 + rng() * 13;
+    dummy.position.set(
+      pathData.bayouCenter.x + Math.cos(a) * r,
+      pathData.bayouCenter.y + 0.03,
+      pathData.bayouCenter.z + Math.sin(a) * r,
+    );
+    dummy.scale.setScalar(0.6 + rng() * 1.1);
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    lilyMesh.setMatrixAt(i, dummy.matrix);
+  }
+  lilyMesh.instanceMatrix.needsUpdate = true;
+  scene.add(lilyMesh);
+
+  const cattailGeo = track(createCattailReedGeometry(401));
+  const cattailMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x5c6e44, roughness: 0.9 }),
+  );
+  const cattailMesh = new THREE.InstancedMesh(cattailGeo, cattailMat, 46);
+  for (let i = 0; i < 46; i++) {
+    const a = rng() * Math.PI * 2;
+    const r = 10.5 + rng() * 6.5;
+    const cx = pathData.bayouCenter.x + Math.cos(a) * r;
+    const cz = pathData.bayouCenter.z + Math.sin(a) * r;
+    dummy.position.set(cx, pathData.getTerrainHeight(cx, cz) - 0.1, cz);
+    dummy.scale.setScalar(0.8 + rng() * 0.7);
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    cattailMesh.setMatrixAt(i, dummy.matrix);
+  }
+  cattailMesh.instanceMatrix.needsUpdate = true;
+  scene.add(cattailMesh);
+
+  // 4. Catenary Draped Canopy Vines & Dew-Lit Logarithmic Spider Webs (Bayou=7, Watchers=11)
+  const vineGeo = track(createCatenaryVineGeometry(6.0, 1.8));
+  const vineMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x456b48, roughness: 0.92 }),
+  );
+  const vineMesh = new THREE.InstancedMesh(vineGeo, vineMat, 28);
+  for (let i = 0; i < 28; i++) {
+    const t =
+      i < 16
+        ? zoneT('bayou', 0.05 + rng() * 0.9)
+        : zoneT('watchers', 0.05 + rng() * 0.9);
+    const pt = pathData.curve.getPointAt(t);
+    dummy.position.set(
+      pt.x + (rng() - 0.5) * 8,
+      pt.y + 5.2 + rng() * 2.5,
+      pt.z + (rng() - 0.5) * 8,
+    );
+    dummy.scale.setScalar(0.75 + rng() * 0.65);
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    vineMesh.setMatrixAt(i, dummy.matrix);
+  }
+  vineMesh.instanceMatrix.needsUpdate = true;
+  scene.add(vineMesh);
+
+  const webGeo = track(createSpiderWebGeometry(1.15));
+  const webMat = track(
+    new THREE.LineBasicMaterial({
+      color: 0xcfe2ec,
+      transparent: true,
+      opacity: 0.42,
+    }),
+  );
+  for (let i = 0; i < 6; i++) {
+    const t =
+      i < 3
+        ? zoneT('bayou', 0.15 + i * 0.28)
+        : zoneT('watchers', 0.15 + (i - 3) * 0.28);
+    const pt = pathData.curve.getPointAt(t);
+    const tang = pathData.curve.getTangentAt(t).normalize();
+    const rt = new THREE.Vector3(-tang.z, 0, tang.x).normalize();
+    const web = new THREE.LineSegments(webGeo, webMat);
+    web.position.set(
+      pt.x + rt.x * (i % 2 === 0 ? 3.2 : -3.2),
+      pt.y + 2.2,
+      pt.z + rt.z * (i % 2 === 0 ? 3.2 : -3.2),
+    );
+    web.rotation.y = rng() * Math.PI;
+    scene.add(web);
+  }
+
+  // --- FRACTAL GROUND FLORA (4 Archetypes + Stepping Stones + Mossy Boulders + Logs) ---
+  const sedgeGeo = track(createSweepingSedgeGeometry(149));
+  const brackenGeo = track(createFractalBrackenFernGeometry(113));
+  const brambleArch = createWoodlandBrambleGeometry(173);
+  track(brambleArch.wood);
+  track(brambleArch.foliage);
+  const broadleafGeo = track(createBroadleafClumpGeometry(197));
+  const floraMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x528f58,
+      roughness: 0.9,
+      side: THREE.DoubleSide,
+    }),
+  );
+  applyGpuWind(floraMat, 0.065);
+
+  // PATH-RELATIVE GROUND FLORA: ensures dense grass & ferns along ALL grassy/wooded biomes on the r=274m loop!
+  const grassCount = 620;
+  const grassMesh = new THREE.InstancedMesh(sedgeGeo, floraMat, grassCount);
+  const grassRecords: {
+    position: THREE.Vector3;
+    scale: number;
+    rotY: number;
+    phase: number;
+  }[] = [];
+  const floraTint = new THREE.Color();
+  const grassyZones: ForestZone[] = [
+    'pines',
+    'clearing',
+    'downs',
+    'steppe',
+    'moor',
+    'birch',
+    'bamboo',
+    'redwood',
+    'bayou',
+    'willow',
+    'jungleriver',
+    'ruins',
+    'watchers',
+  ];
+  for (let i = 0; i < grassCount * 2 && grassRecords.length < grassCount; i++) {
+    const gZone = grassyZones[i % grassyZones.length];
+    const t = zoneT(gZone, 0.02 + rng() * 0.96);
+    const pt = pathData.curve.getPointAt(t);
+    const tang = pathData.curve.getTangentAt(t).normalize();
+    const rt = new THREE.Vector3(-tang.z, 0, tang.x).normalize();
+    const side = i % 2 === 0 ? -1 : 1;
+    const lat = 2.2 + rng() * 11.5;
+    const x = pt.x + rt.x * side * lat;
+    const z = pt.z + rt.z * side * lat;
+    if (pathData.getDistanceToPath(x, z) < 1.8) continue;
+    const rec = {
+      position: new THREE.Vector3(x, pathData.getTerrainHeight(x, z) - 0.03, z),
+      scale:
+        (gZone === 'downs' || gZone === 'steppe' ? 0.95 : 0.75) + rng() * 0.95,
+      rotY: rng() * Math.PI * 2,
+      phase: rng() * Math.PI * 2,
+    };
+    const idx = grassRecords.length;
+    grassRecords.push(rec);
+    dummy.position.copy(rec.position);
+    dummy.scale.setScalar(rec.scale);
+    dummy.rotation.set(0, rec.rotY, 0);
+    dummy.updateMatrix();
+    grassMesh.setMatrixAt(idx, dummy.matrix);
+    if (gZone === 'steppe')
+      floraTint.setHSL(0.16 + (rng() - 0.5) * 0.05, 0.42, 0.5 + rng() * 0.16);
+    else if (gZone === 'downs')
+      floraTint.setHSL(0.32 + (rng() - 0.5) * 0.06, 0.48, 0.46 + rng() * 0.16);
+    else if (gZone === 'moor')
+      floraTint.setHSL(0.76 + (rng() - 0.5) * 0.06, 0.42, 0.46 + rng() * 0.16);
+    else
+      floraTint.setHSL(0.35 + (rng() - 0.5) * 0.07, 0.4, 0.42 + rng() * 0.16);
+    grassMesh.setColorAt(idx, floraTint);
+  }
+  grassMesh.count = grassRecords.length;
+  grassMesh.instanceMatrix.needsUpdate = true;
+  if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
+  scene.add(grassMesh);
+
+  const fernMesh = new THREE.InstancedMesh(brackenGeo, floraMat, 260);
+  const fernZones: ForestZone[] = [
+    'pines',
+    'redwood',
+    'bamboo',
+    'jungleriver',
+    'bayou',
+    'willow',
+    'waterfall',
+    'watchers',
+  ];
+  let fIdx = 0;
+  for (let i = 0; i < 420 && fIdx < 260; i++) {
+    const fz = fernZones[i % fernZones.length];
+    const pt = pathData.curve.getPointAt(zoneT(fz, 0.02 + rng() * 0.96));
+    const tang = pathData.curve
+      .getTangentAt(zoneT(fz, 0.02 + rng() * 0.96))
+      .normalize();
+    const rt = new THREE.Vector3(-tang.z, 0, tang.x).normalize();
+    const side = i % 2 === 0 ? -1 : 1;
+    const x = pt.x + rt.x * side * (2.4 + rng() * 10.5);
+    const z = pt.z + rt.z * side * (2.4 + rng() * 10.5);
+    if (pathData.getDistanceToPath(x, z) < 2.0) continue;
+    dummy.position.set(x, pathData.getTerrainHeight(x, z) - 0.04, z);
+    dummy.scale.setScalar(0.85 + rng() * 1.1);
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    fernMesh.setMatrixAt(fIdx++, dummy.matrix);
+  }
+  fernMesh.count = fIdx;
+  fernMesh.instanceMatrix.needsUpdate = true;
+  scene.add(fernMesh);
+
+  const brambleLeafMesh = new THREE.InstancedMesh(
+    brambleArch.foliage,
+    floraMat,
+    90,
+  );
+  let brIdx = 0;
+  for (let i = 0; i < 1200 && brIdx < 90; i++) {
+    const x = (rng() - 0.5) * 280;
+    const z = (rng() - 0.5) * 280;
+    const zIdx = pathData.getZoneIndexAtXZ(x, z);
+    if (zIdx !== 0 && zIdx !== 7 && zIdx !== 11) continue;
+    const dist = pathData.getDistanceToPath(x, z);
+    if (dist < 2.8 || dist > 18) continue;
+    dummy.position.set(x, pathData.getTerrainHeight(x, z) - 0.03, z);
+    dummy.scale.setScalar(0.75 + rng() * 0.9);
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    brambleLeafMesh.setMatrixAt(brIdx++, dummy.matrix);
+  }
+  brambleLeafMesh.count = brIdx;
+  brambleLeafMesh.instanceMatrix.needsUpdate = true;
+  scene.add(brambleLeafMesh);
+
+  const broadleafMesh = new THREE.InstancedMesh(broadleafGeo, floraMat, 110);
+  let blIdx = 0;
+  for (let i = 0; i < 1200 && blIdx < 110; i++) {
+    const x = (rng() - 0.5) * 280;
+    const z = (rng() - 0.5) * 280;
+    const zIdx = pathData.getZoneIndexAtXZ(x, z);
+    if (zIdx !== 0 && zIdx !== 7 && zIdx !== 11) continue;
+    const dist = pathData.getDistanceToPath(x, z);
+    if (dist < 1.9 || dist > 14) continue;
+    dummy.position.set(x, pathData.getTerrainHeight(x, z) - 0.02, z);
+    dummy.scale.setScalar(0.65 + rng() * 0.95);
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    broadleafMesh.setMatrixAt(blIdx++, dummy.matrix);
+  }
+  broadleafMesh.count = blIdx;
+  broadleafMesh.instanceMatrix.needsUpdate = true;
+  scene.add(broadleafMesh);
+
+  // Embedded low stepping stones, moss-capped boulders, roots & mossy logs
+  const stepStoneGeo = track(createSteppingStoneGeometry(223));
+  const stepStoneMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x7e8884, roughness: 0.92 }),
+  );
+  const stepStoneMesh = new THREE.InstancedMesh(stepStoneGeo, stepStoneMat, 80);
+  stepStoneMesh.receiveShadow = true;
+  for (let i = 0; i < 80; i++) {
+    const t = rng();
+    const pt = pathData.curve.getPointAt(t);
+    const tang = pathData.curve.getTangentAt(t).normalize();
+    const rt = new THREE.Vector3(-tang.z, 0, tang.x).normalize();
+    const sx = pt.x + rt.x * (rng() - 0.5) * 2.4;
+    const sz = pt.z + rt.z * (rng() - 0.5) * 2.4;
+    dummy.position.set(sx, pathData.getTerrainHeight(sx, sz) + 0.01, sz);
+    dummy.scale.set(
+      0.65 + rng() * 0.85,
+      0.7 + rng() * 0.5,
+      0.65 + rng() * 0.85,
+    );
+    dummy.rotation.set(
+      (rng() - 0.5) * 0.12,
+      rng() * Math.PI * 2,
+      (rng() - 0.5) * 0.12,
+    );
+    dummy.updateMatrix();
+    stepStoneMesh.setMatrixAt(i, dummy.matrix);
+  }
+  stepStoneMesh.instanceMatrix.needsUpdate = true;
+  scene.add(stepStoneMesh);
+
+  const rockGeo = track(createMossyFractalBoulderGeometry(0.85, 29));
+  const rockMat = track(
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
+  );
+  const rockMesh = new THREE.InstancedMesh(rockGeo, rockMat, 160);
+  rockMesh.castShadow = true;
+  rockMesh.receiveShadow = true;
+  let rIdx = 0;
+  for (let i = 0; i < 1400 && rIdx < 160; i++) {
+    const x = (rng() - 0.5) * 240;
+    const z = (rng() - 0.5) * 240;
+    const dist = pathData.getDistanceToPath(x, z);
+    if (dist < 2.5 || dist > 22) continue;
+    dummy.position.set(x, pathData.getTerrainHeight(x, z) + 0.05, z);
+    dummy.scale.set(0.5 + rng() * 1.4, 0.35 + rng() * 0.85, 0.5 + rng() * 1.4);
+    dummy.rotation.set(
+      (rng() - 0.5) * 0.5,
+      rng() * Math.PI * 2,
+      (rng() - 0.5) * 0.5,
+    );
+    dummy.updateMatrix();
+    rockMesh.setMatrixAt(rIdx++, dummy.matrix);
+  }
+  rockMesh.count = rIdx;
+  rockMesh.instanceMatrix.needsUpdate = true;
+  scene.add(rockMesh);
+
+  const rootKneeGeo = track(createRootKneeGeometry(67));
+  const rootKneeMesh = new THREE.InstancedMesh(rootKneeGeo, barkMat, 60);
+  let rkIdx = 0;
+  for (let i = 0; i < 1100 && rkIdx < 60; i++) {
+    const x = (rng() - 0.5) * 280;
+    const z = (rng() - 0.5) * 280;
+    const zIdx = pathData.getZoneIndexAtXZ(x, z);
+    if (zIdx !== 0 && zIdx !== 7 && zIdx !== 11) continue;
+    const dist = pathData.getDistanceToPath(x, z);
+    if (dist < 2.2 || dist > 7.5) continue;
+    dummy.position.set(x, pathData.getTerrainHeight(x, z), z);
+    dummy.scale.setScalar(0.65 + rng() * 0.9);
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    rootKneeMesh.setMatrixAt(rkIdx++, dummy.matrix);
+  }
+  rootKneeMesh.count = rkIdx;
+  rootKneeMesh.instanceMatrix.needsUpdate = true;
+  scene.add(rootKneeMesh);
+
+  const logGeo = track(createMossyLogGeometry(83));
+  const logMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x5c4738, roughness: 0.94 }),
+  );
+  const logMesh = new THREE.InstancedMesh(logGeo, logMat, 30);
+  let logIdx = 0;
+  for (let i = 0; i < 700 && logIdx < 30; i++) {
+    const x = (rng() - 0.5) * 230;
+    const z = (rng() - 0.5) * 230;
+    const dist = pathData.getDistanceToPath(x, z);
+    if (dist < 3.6 || dist > 17) continue;
+    dummy.position.set(x, pathData.getTerrainHeight(x, z) + 0.05, z);
+    dummy.scale.set(
+      0.75 + rng() * 0.65,
+      0.75 + rng() * 0.55,
+      0.75 + rng() * 0.55,
+    );
+    dummy.rotation.set(
+      (rng() - 0.5) * 0.14,
+      rng() * Math.PI * 2,
+      (rng() - 0.5) * 0.12,
+    );
+    dummy.updateMatrix();
+    logMesh.setMatrixAt(logIdx++, dummy.matrix);
+  }
+  logMesh.count = logIdx;
+  logMesh.instanceMatrix.needsUpdate = true;
+  scene.add(logMesh);
+
+  const deadwoodGeo = track(createFractalDeadwoodTree(557));
+  const deadwoodMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x878d84, roughness: 0.92 }),
+  );
+  const deadMesh = new THREE.InstancedMesh(deadwoodGeo, deadwoodMat, 40);
+  let deadIdx = 0;
+  for (let i = 0; i < 1100 && deadIdx < 40; i++) {
+    const x = (rng() - 0.5) * 280;
+    const z = (rng() - 0.5) * 280;
+    const zIdx = pathData.getZoneIndexAtXZ(x, z);
+    if (zIdx !== 7 && zIdx !== 11) continue;
+    const dist = pathData.getDistanceToPath(x, z);
+    if (dist < 4.8 || dist > 28) continue;
+    dummy.position.set(x, pathData.getTerrainHeight(x, z) - 0.1, z);
+    dummy.scale.setScalar(0.75 + rng() * 0.85);
+    dummy.rotation.set(
+      (rng() - 0.5) * 0.18,
+      rng() * Math.PI * 2,
+      (rng() - 0.5) * 0.18,
+    );
+    dummy.updateMatrix();
+    deadMesh.setMatrixAt(deadIdx++, dummy.matrix);
+  }
+  deadMesh.count = deadIdx;
+  deadMesh.instanceMatrix.needsUpdate = true;
+  scene.add(deadMesh);
+
+  // --- DRIFTING GROUND MIST ---
+  const mistTex = track(createMistTexture());
+  const mistGeo = track(new THREE.PlaneGeometry(16, 16));
+  mistGeo.rotateX(-Math.PI / 2);
+  const mistMat = track(
+    new THREE.MeshBasicMaterial({
+      map: mistTex,
+      color: 0xbce2da,
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false,
+    }),
+  );
+  const mistPlanes: {
+    mesh: THREE.Mesh;
+    baseX: number;
+    baseZ: number;
+    phase: number;
+  }[] = [];
+  for (let i = 0; i < 28; i++) {
+    const pt = pathData.curve.getPointAt(i / 28);
+    const angle = rng() * Math.PI * 2;
+    const rad = 3.0 + rng() * 14.0;
+    const mx = pt.x + Math.cos(angle) * rad;
+    const mz = pt.z + Math.sin(angle) * rad;
+    const m = new THREE.Mesh(mistGeo, mistMat);
+    m.position.set(mx, pathData.getTerrainHeight(mx, mz) + 0.65, mz);
+    m.scale.setScalar(0.85 + rng() * 1.1);
+    scene.add(m);
+    mistPlanes.push({
+      mesh: m,
+      baseX: mx,
+      baseZ: mz,
+      phase: rng() * Math.PI * 2,
+    });
+  }
+
+  // --- EPHEMERAL PHASING UNNATURAL ANOMALIES (Fade in & out of existence rarely!) ---
+  const anomalyGroup = new THREE.Group();
+  const anomalyMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xe6f8ff,
+      emissive: 0x88e6ff,
+      emissiveIntensity: 1.4,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      roughness: 0.15,
+    }),
+  );
+  const mobiusMesh = new THREE.Mesh(
+    track(createMobiusRibbonGeometry(1.6, 0.36)),
+    anomalyMat,
+  );
+  const doorwayGroup = new THREE.Group();
+  const doorFrameGeo = track(new THREE.BoxGeometry(0.14, 3.6, 0.14));
+  const doorL = new THREE.Mesh(doorFrameGeo, anomalyMat);
+  doorL.position.set(-1.05, 0, 0);
+  const doorR = new THREE.Mesh(doorFrameGeo, anomalyMat);
+  doorR.position.set(1.05, 0, 0);
+  const doorTop = new THREE.Mesh(
+    track(new THREE.BoxGeometry(2.24, 0.14, 0.14)),
+    anomalyMat,
+  );
+  doorTop.position.set(0, 1.8, 0);
+  doorwayGroup.add(doorL, doorR, doorTop);
+  doorwayGroup.visible = false;
+
+  anomalyGroup.add(mobiusMesh, doorwayGroup);
+  const anomalyLight = new THREE.PointLight(0x88e6ff, 0, 22, 1.5);
+  anomalyGroup.add(anomalyLight);
+  scene.add(anomalyGroup);
+
+  let anomalyCooldown = 38 + rng() * 35;
+  let anomalyAge = 999;
+  const anomalyDuration = 22;
+
+  // Rare psychedelic skyscape timer (~every 85-130s for ~24s)
+  let psychCooldown = 55 + rng() * 45;
+  let psychAge = 999;
+  const psychDuration = 24;
+
+  // --- GENERATIVE TRAILSIDE CURIOS & WEATHERED ARTIFACTS ---
+  const curioRoot = new THREE.Group();
+  scene.add(curioRoot);
+  const curios: CurioEntity[] = [];
+  const mushCapGeo = track(
+    new THREE.SphereGeometry(0.28, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.55),
+  );
+  const mushStemGeo = track(new THREE.CylinderGeometry(0.05, 0.07, 0.3, 6));
+  const cairnStoneGeo = track(createFractalBoulderGeometry(0.32, 41));
+  const wispGeo = track(new THREE.SphereGeometry(0.24, 10, 10));
+
+  const buildSectorCurios = (sector: number, seed: number) => {
+    const sRng = createRng(seed + sector * 997);
+    for (let i = curios.length - 1; i >= 0; i--) {
+      if (curios[i].sector === sector) {
+        curioRoot.remove(curios[i].group);
+        curios.splice(i, 1);
+      }
+    }
+    const kinds: CurioEntity['kind'][] = [
+      'fairy-ring',
+      'lantern',
+      'wisp',
+      'cairn',
+    ];
+    for (let c = 0; c < 2; c++) {
+      const t = (sector / 12 + 0.015 + c * 0.032 + sRng() * 0.012) % 1;
+      const pt = pathData.curve.getPointAt(t);
+      const tang = pathData.curve.getTangentAt(t).normalize();
+      const rt = new THREE.Vector3(-tang.z, 0, tang.x).normalize();
+      const side = c % 2 === 0 ? -1 : 1;
+      const offset = 3.1 + sRng() * 3.4;
+      const cx = pt.x + rt.x * side * offset;
+      const cz = pt.z + rt.z * side * offset;
+      const cy = pathData.getTerrainHeight(cx, cz);
+
+      const kind = kinds[(c + Math.floor(sRng() * 2)) % kinds.length];
+      const group = new THREE.Group();
+      group.position.set(cx, cy, cz);
+      let glowLight: THREE.PointLight | undefined;
+      let emissiveMat: THREE.MeshStandardMaterial | undefined;
+
+      if (kind === 'fairy-ring') {
+        const hue = sRng() < 0.5 ? 0x62f2d2 : 0x9ce870;
+        emissiveMat = track(
+          new THREE.MeshStandardMaterial({
+            color: hue,
+            emissive: hue,
+            emissiveIntensity: 0.95,
+          }),
+        );
+        const stemMat = track(
+          new THREE.MeshStandardMaterial({ color: 0xddd6c8 }),
+        );
+        for (let m = 0; m < 7; m++) {
+          const a = (m / 7) * Math.PI * 2;
+          const r = 1.05 + (sRng() - 0.5) * 0.25;
+          const stem = new THREE.Mesh(mushStemGeo, stemMat);
+          stem.position.set(Math.cos(a) * r, 0.15, Math.sin(a) * r);
+          const cap = new THREE.Mesh(mushCapGeo, emissiveMat);
+          cap.position.set(Math.cos(a) * r, 0.28, Math.sin(a) * r);
+          cap.scale.setScalar(0.75 + sRng() * 0.65);
+          group.add(stem, cap);
+        }
+        glowLight = new THREE.PointLight(hue, 6.0, 12, 1.7);
+        glowLight.position.set(0, 0.7, 0);
+        group.add(glowLight);
+      } else if (kind === 'cairn') {
+        const cMat = track(
+          new THREE.MeshStandardMaterial({ color: 0x98a49c, roughness: 0.9 }),
+        );
+        for (let k = 0; k < 5; k++) {
+          const st = new THREE.Mesh(cairnStoneGeo, cMat);
+          const sc = 1.15 - k * 0.17;
+          st.scale.set(sc * 1.25, sc * 0.65, sc * 1.15);
+          st.position.set(
+            (sRng() - 0.5) * 0.08,
+            0.2 + k * 0.32,
+            (sRng() - 0.5) * 0.08,
+          );
+          group.add(st);
+        }
+      } else if (kind === 'lantern') {
+        const post = new THREE.Mesh(
+          track(new THREE.CylinderGeometry(0.06, 0.09, 2.6, 6)),
+          barkMat,
+        );
+        post.position.y = 1.3;
+        emissiveMat = track(
+          new THREE.MeshStandardMaterial({
+            color: 0xffd280,
+            emissive: 0xffa838,
+            emissiveIntensity: 1.35,
+          }),
+        );
+        const bulb = new THREE.Mesh(wispGeo, emissiveMat);
+        bulb.position.set(-0.22 * side, 2.35, 0);
+        group.add(post, bulb);
+        glowLight = new THREE.PointLight(0xffb858, 9.5, 16, 1.5);
+        glowLight.position.copy(bulb.position);
+        group.add(glowLight);
+      } else {
+        emissiveMat = track(
+          new THREE.MeshStandardMaterial({
+            color: 0xc2f6ff,
+            emissive: 0x70dfff,
+            emissiveIntensity: 1.45,
+          }),
+        );
+        const orb = new THREE.Mesh(wispGeo, emissiveMat);
+        orb.position.y = 2.0;
+        group.add(orb);
+        glowLight = new THREE.PointLight(0x88e6ff, 9.0, 15, 1.5);
+        glowLight.position.y = 2.0;
+        group.add(glowLight);
+      }
+
+      curioRoot.add(group);
+      curios.push({
+        group,
+        sector,
+        position: new THREE.Vector3(cx, cy + 1.2, cz),
+        glowLight,
+        emissiveMat,
+        kind,
+        phase: sRng() * Math.PI * 2,
+      });
+    }
+  };
+  for (let s = 0; s < 12; s++) buildSectorCurios(s, 1000 + s * 73);
+
+  // Quiet weathered artifacts: Waypost (Pines), Stone Arch (Stones), Pier & Rowboat (Cove), Iron Tripod (Watchers)
+  const weatheredWoodMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x6b5b4b, roughness: 0.94 }),
+  );
+  const tarnishedIronMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x8a9498,
+      roughness: 0.42,
+      metalness: 0.72,
+    }),
+  );
+  {
+    const pt = pathData.curve.getPointAt(0.04);
+    const waypost = new THREE.Group();
+    waypost.position.set(
+      pt.x + 3.4,
+      pathData.getTerrainHeight(pt.x + 3.4, pt.z),
+      pt.z,
+    );
+    waypost.rotation.set(0.08, 0.7, -0.11);
+    const post = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.09, 0.12, 2.9, 6)),
+      weatheredWoodMat,
+    );
+    post.position.y = 1.4;
+    const plank = new THREE.Mesh(
+      track(new THREE.BoxGeometry(1.15, 0.24, 0.06)),
+      weatheredWoodMat,
+    );
+    plank.position.set(0.32, 2.35, 0);
+    waypost.add(post, plank);
+    scene.add(waypost);
+  }
+  {
+    const pier = new THREE.Group();
+    pier.position.set(
+      pathData.coveOceanCenter.x + 12,
+      pathData.coveOceanCenter.y - 0.15,
+      pathData.coveOceanCenter.z - 6,
+    );
+    const pilingGeo = track(new THREE.CylinderGeometry(0.11, 0.14, 2.2, 6));
+    for (const [px, py, pz] of [
+      [0, 0.4, 0],
+      [1.5, 0.25, 0.9],
+      [-0.9, 0.52, 1.7],
+    ]) {
+      const pil = new THREE.Mesh(pilingGeo, weatheredWoodMat);
+      pil.position.set(px, py, pz);
+      pier.add(pil);
+    }
+    scene.add(pier);
+  }
+  {
+    const pt = pathData.curve.getPointAt(0.92);
+    const tripod = new THREE.Group();
+    tripod.position.set(
+      pt.x + 4.0,
+      pathData.getTerrainHeight(pt.x + 4.0, pt.z),
+      pt.z,
+    );
+    const legGeo = track(new THREE.CylinderGeometry(0.03, 0.04, 3.4, 5));
+    for (let l = 0; l < 3; l++) {
+      const a = (l / 3) * Math.PI * 2;
+      const leg = new THREE.Mesh(legGeo, tarnishedIronMat);
+      leg.position.set(Math.cos(a) * 0.55, 1.55, Math.sin(a) * 0.55);
+      leg.rotation.set(Math.sin(a) * 0.28, 0, -Math.cos(a) * 0.28);
+      tripod.add(leg);
+    }
+    scene.add(tripod);
+  }
+
+  // --- THE WATCHERS (Sculpted tall cloaked Lathe silhouettes, no raw Cylinder+Sphere!) ---
+  const watcherCloakGeo = track(createWatcherCloakGeometry());
+  const eyeGeo = track(new THREE.SphereGeometry(0.055, 6, 6));
+  const watchers: WatcherEntity[] = [];
+  for (let i = 0; i < 6; i++) {
+    const t = zoneT('watchers', 0.08 + i * 0.14);
+    const p = pathData.curve.getPointAt(t);
+    const tang = pathData.curve.getTangentAt(t).normalize();
+    const rt = new THREE.Vector3(-tang.z, 0, tang.x).normalize();
+    const side = i % 2 === 0 ? -1 : 1;
+    const wx = p.x + rt.x * side * 12.5;
+    const wz = p.z + rt.z * side * 12.5;
+    const bodyMaterial = track(
+      new THREE.MeshStandardMaterial({
+        color: 0x0d1114,
+        roughness: 0.95,
+        transparent: true,
+        opacity: 0.9,
+      }),
+    );
+    const eyeMaterial = track(
+      new THREE.MeshBasicMaterial({
+        color: 0xffe9b5,
+        transparent: true,
+        opacity: 0.85,
+      }),
+    );
+    const group = new THREE.Group();
+    const cloak = new THREE.Mesh(watcherCloakGeo, bodyMaterial);
+    const eL = new THREE.Mesh(eyeGeo, eyeMaterial);
+    eL.position.set(-0.11, 4.62, 0.28);
+    const eR = new THREE.Mesh(eyeGeo, eyeMaterial);
+    eR.position.set(0.11, 4.62, 0.28);
+    group.add(cloak, eL, eR);
+    const basePosition = new THREE.Vector3(
+      wx,
+      pathData.getTerrainHeight(wx, wz) - 0.1,
+      wz,
+    );
+    group.position.copy(basePosition);
+    scene.add(group);
+    watchers.push({
+      group,
+      basePosition,
+      eyeMaterial,
+      bodyMaterial,
+      phase: rng() * 6,
+      shyness: 0.75,
+      sector: 11,
+    });
+  }
+
+  // --- FIREFLIES, WILDLIFE & WEATHER ---
+  const fireflySystem = track(new FireflySystem(pathData, 8821));
+  scene.add(fireflySystem.points);
+
+  const wildlife = track(
+    new WildlifeSystem(
+      pathData,
+      clearingCenter,
+      pathData.bayouCenter,
+      pathData.coveOceanCenter,
+    ),
+  );
+  scene.add(wildlife.root);
+
+  const weatherEngine = track(new WeatherEngine());
+  scene.add(weatherEngine.root);
+
+  // Shooting Star
+  const meteorGeo = track(new THREE.BufferGeometry());
+  meteorGeo.setAttribute(
+    'position',
+    new THREE.BufferAttribute(new Float32Array(6), 3),
+  );
+  const meteorMat = track(
+    new THREE.LineBasicMaterial({
+      color: 0xfff8e6,
+      transparent: true,
+      opacity: 0,
+      fog: false,
+    }),
+  );
+  scene.add(new THREE.Line(meteorGeo, meteorMat));
+  let meteorCooldown = 14 + rng() * 16;
+  let meteorAge = 99;
+  const meteorStart = new THREE.Vector3();
+  const meteorDir = new THREE.Vector3();
+
+  const mutateSector = (sectorIndex: number, seed: number) => {
+    const mRng = createRng(seed);
+    buildSectorCurios(sectorIndex % 8, seed);
+    if (sectorIndex === 1) {
+      activeRelicForm = (activeRelicForm + 1) % relicForms.length;
+      relicForms.forEach((f, idx) => {
+        f.visible = idx === activeRelicForm;
+      });
+      const hues = [0x4ad6c0, 0xf0b868, 0xa288ff, 0x70e898];
+      const nextHue = hues[Math.floor(mRng() * hues.length)];
+      relicMat.emissive.setHex(nextHue);
+      monolithGlow.color.setHex(nextHue);
+    }
+  };
+
+  const setTargetWeather = (mood: WeatherMood) => {
+    const def = WEATHER_MOODS[mood];
+    targetFogColor.set(def.fogColor);
+    targetSkyTop.set(def.skyTop);
+    targetSkyHorizon.set(def.skyHorizon);
+    targetMoonY = def.moonElevation;
+    targetGlowBoost = def.glowBoost;
+  };
+
+  const toWatcher = new THREE.Vector3();
+  const toCurio = new THREE.Vector3();
+  const swayDummy = new THREE.Object3D();
+  const zoneFogTmp = new THREE.Color();
+  const zoneSkyTopTmp = new THREE.Color();
+  const zoneSkyHorTmp = new THREE.Color();
+
+  const update: ForestWorld['update'] = ({
+    elapsed,
+    delta,
+    zone,
+    windStrength,
+    unease,
+    beatPulse,
+    breathWave,
+    audioReactive,
+    cameraPos,
+    cameraForward,
+    lanternAimPos,
+    stillnessSec,
+    onInteractiveGlow,
+    onOwlCall,
+    onWingRustle,
+    onThunder,
+    onFrogCroak,
+    onVolcanicEruption,
+    onPsychedelicStart,
+    onWhaleSong,
+    onGeyserErupt,
+  }) => {
+    const pulse = audioReactive ? beatPulse : 0;
+    const breath = audioReactive ? breathWave : 0.5;
+
+    // Seamless biome + weather atmospheric color crossfade
+    const zMeta = ZONE_LIST.find((z) => z.id === zone) ?? ZONE_LIST[0];
+    zoneFogTmp.set(zMeta.fogHex).lerp(targetFogColor, 0.35);
+    zoneSkyTopTmp.set(zMeta.skyTopHex).lerp(targetSkyTop, 0.35);
+    zoneSkyHorTmp.set(zMeta.skyHorizonHex).lerp(targetSkyHorizon, 0.35);
+
+    const wLerp = 1 - Math.exp(-delta * 0.65);
+    currentFogColor.lerp(zoneFogTmp, wLerp);
+    currentSkyTop.lerp(zoneSkyTopTmp, wLerp);
+    currentSkyHorizon.lerp(zoneSkyHorTmp, wLerp);
+    currentGlowBoost = THREE.MathUtils.lerp(
+      currentGlowBoost,
+      targetGlowBoost,
+      wLerp,
+    );
+
+    fog.color.copy(currentFogColor);
+    (scene.background as THREE.Color).copy(currentFogColor);
+    (skyMaterial.uniforms.uTopColor.value as THREE.Color).copy(currentSkyTop);
+    (skyMaterial.uniforms.uHorizonColor.value as THREE.Color).copy(
+      currentSkyHorizon,
+    );
+    skyMaterial.uniforms.uBreath.value = breath;
+    skyMaterial.uniforms.uTime.value = elapsed;
+
+    // Aurora curtains on Highland Peaks
+    const targetAurora = zone === 'peaks' ? 0.88 : 0.0;
+    skyMaterial.uniforms.uAurora.value = THREE.MathUtils.lerp(
+      skyMaterial.uniforms.uAurora.value,
+      targetAurora,
+      wLerp,
+    );
+
+    // Astronomical lunar phase (slowly waxing/waning) + natural canopy/cave occlusion!
+    const phaseAngle = 0.6 + elapsed * 0.012;
+    (moonMat.uniforms.uSunDir.value as THREE.Vector3)
+      .set(Math.cos(phaseAngle), 0.25, Math.sin(phaseAngle))
+      .normalize();
+    const skyVisibility = zMeta.isCave
+      ? 0.0
+      : zone === 'pines' ||
+          zone === 'watchers' ||
+          zone === 'redwood' ||
+          zone === 'bamboo'
+        ? 0.42
+        : 1.0;
+    moonMat.uniforms.uVisibility.value = THREE.MathUtils.lerp(
+      moonMat.uniforms.uVisibility.value,
+      skyVisibility,
+      wLerp,
+    );
+    haloMat.opacity = 0.24 * moonMat.uniforms.uVisibility.value;
+    starMat.opacity = 0.88 * skyVisibility;
+
+    // Distant map-accurate horizon ring: visible in open biomes, hidden in cave & dense woods
+    const targetHorizonOp = zMeta.openHorizon ? 0.72 : 0.0;
+    horizonMat.opacity = THREE.MathUtils.lerp(
+      horizonMat.opacity,
+      targetHorizonOp,
+      wLerp,
+    );
+    horizonRing.visible = horizonMat.opacity > 0.02;
+
+    // Advance CTMC weather + shared Ornstein-Uhlenbeck wind gust field FIRST so flames, smoke, mist, & trees all couple to it!
+    const weatherTelemetry = weatherEngine.update({
+      elapsed,
+      delta,
+      zone,
+      cameraPos,
+      windStrength,
+      onThunder,
+    });
+
+    // Distance-culled biome shader updates (> 80m away = zero wasted GPU/CPU work!)
+    const nearCaldera =
+      cameraPos.distanceToSquared(pathData.calderaLavaCenter) < 82 * 82;
+    if (nearCaldera) {
+      binghamLava.material.uniforms.uTime.value = elapsed;
+      volcanicFlames.update(
+        elapsed,
+        delta,
+        weatherTelemetry.windX,
+        weatherTelemetry.windZ,
+      );
+      const fireNoise = fbm2D(elapsed * 4.2, 1.3, 2);
+      // Periodic Obsidian Caldera mini fissure eruption (every ~16s)
+      const eruptPhase = (elapsed % 16.5) / 16.5;
+      const eruptBurst =
+        eruptPhase < 0.08 ? Math.sin((eruptPhase / 0.08) * Math.PI) : 0;
+      if (eruptPhase < 0.015 && onVolcanicEruption && Math.random() < 0.12) {
+        onVolcanicEruption();
+      }
+      lavaGlow.intensity = 42 + eruptBurst * 48 + Math.sin(elapsed * 3.1) * 7;
+      lavaGlow2.intensity = 42 + eruptBurst * 42 + (fireNoise - 0.5) * 24;
+    }
+    if (cameraPos.distanceToSquared(pathData.steppeCenter) < 82 * 82) {
+      beaconFlame.update(
+        elapsed * 0.88,
+        delta,
+        weatherTelemetry.windX,
+        weatherTelemetry.windZ,
+      );
+      beaconLight.intensity = 18 + Math.sin(elapsed * 5.2) * 4;
+    }
+    if (cameraPos.distanceToSquared(pathData.coveOceanCenter) < 85 * 85) {
+      gerstnerOcean.material.uniforms.uTime.value = elapsed;
+    }
+    if (cameraPos.distanceToSquared(pathData.seaStacksCenter) < 85 * 85) {
+      stacksOcean.material.uniforms.uTime.value = elapsed;
+    }
+    if (cameraPos.distanceToSquared(pathData.saltFlatsCenter) < 85 * 85) {
+      saltFlatsMesh.material.uniforms.uTime.value = elapsed;
+    }
+    if (cameraPos.distanceToSquared(pathData.springsCenter) < 82 * 82) {
+      hotSpringsMesh.material.uniforms.uTime.value = elapsed;
+      const geyserInt = geothermalGeyser.update(
+        elapsed,
+        delta,
+        weatherTelemetry.windX,
+        weatherTelemetry.windZ,
+        onGeyserErupt,
+      );
+      springsGlow.intensity = 24 + geyserInt * 32;
+    }
+    if (cameraPos.distanceToSquared(pathData.cloudSeaCenter) < 95 * 95) {
+      cloudSeaMesh.material.uniforms.uTime.value = elapsed;
+    }
+    if (cameraPos.distanceToSquared(pathData.oceanCenter) < 105 * 105) {
+      pelagicOcean.material.uniforms.uTime.value = elapsed;
+      pelagicOcean.material.uniforms.uStormAmp.value = THREE.MathUtils.lerp(
+        pelagicOcean.material.uniforms.uStormAmp.value,
+        weatherTelemetry.stormAmp,
+        1 - Math.exp(-delta * 0.8),
+      );
+    }
+    if (cameraPos.distanceToSquared(pathData.jungleRiverCenter) < 85 * 85) {
+      jungleRiverMesh.material.uniforms.uTime.value = elapsed;
+    }
+    if (cameraPos.distanceToSquared(pathData.lagoonCenter) < 85 * 85) {
+      coralLagoonMesh.material.uniforms.uTime.value = elapsed;
+    }
+    if (cameraPos.distanceToSquared(pathData.waterfallCenter) < 85 * 85) {
+      waterfallSystem.material.uniforms.uTime.value = elapsed;
+    }
+    marineWildlife.update(elapsed, delta, cameraPos, onWhaleSong);
+
+    // Rare restrained psychedelic skyscape blooming every ~85-130s (fresh spectral palette & fractal pattern each time!)
+    psychCooldown -= delta;
+    if (psychCooldown <= 0) {
+      psychAge = 0;
+      psychCooldown = 85 + rng() * 50;
+      skyMaterial.uniforms.uPsychPalette.value = Math.floor(rng() * 6);
+      skyMaterial.uniforms.uPsychPattern.value = Math.floor(rng() * 3);
+      if (onPsychedelicStart) onPsychedelicStart();
+    }
+    let psychedelicStrength = 0;
+    if (psychAge < psychDuration) {
+      psychAge += delta;
+      psychedelicStrength =
+        Math.sin((psychAge / psychDuration) * Math.PI) * 0.85;
+    }
+    skyMaterial.uniforms.uPsychedelic.value = psychedelicStrength;
+    lichtenbergMat.uniforms.uTime.value = elapsed;
+
+    // 6-Fold Hexagonal Ice-Crystal Moon Halo in cold alpine/glacial/snow biomes
+    const isColdSky =
+      zone === 'peaks' ||
+      zone === 'cloudsea' ||
+      zone === 'glacier' ||
+      skyVisibility > 0.7;
+    iceHaloMat.opacity = THREE.MathUtils.lerp(
+      iceHaloMat.opacity,
+      isColdSky ? 0.34 * skyVisibility : 0,
+      1 - Math.exp(-delta * 1.2),
+    );
+    iceHaloMesh.position.copy(moonMesh.position);
+    iceHaloMesh.lookAt(cameraPos);
+    iceHaloMesh.rotation.z = elapsed * 0.04;
+
+    // Follow-camera moon shadow frustum + biome-tinted rim-light contrast floor
+    const cloudVeil = 0.5 + 0.5 * fbm2D(elapsed * 0.038, 2.7, 3);
+    moonLight.intensity = 2.45 + cloudVeil * 0.85;
+    hemiLight.intensity = 1.62 + cloudVeil * 0.28;
+    rimLight.color
+      .set(zMeta.mapColorAccent)
+      .lerp(new THREE.Color(0xd8eef8), 0.45);
+    rimLight.intensity = 1.65;
+    moonLight.position.set(
+      cameraPos.x + 38,
+      cameraPos.y + 62,
+      cameraPos.z - 32,
+    );
+    moonLight.target.position.copy(cameraPos);
+    moonLight.target.updateMatrixWorld();
+
+    moonMesh.position.y = THREE.MathUtils.lerp(
+      moonMesh.position.y,
+      targetMoonY,
+      wLerp,
+    );
+    haloMesh.position.copy(moonMesh.position);
+    haloMesh.lookAt(cameraPos);
+    haloMesh.scale.setScalar(1.0 + pulse * 0.14 + breath * 0.08);
+
+    // Fluid surfaces update (Gerstner ocean waves + Bingham lava flow + molten flicker)
+    gerstnerOcean.material.uniforms.uTime.value = elapsed;
+    binghamLava.material.uniforms.uTime.value = elapsed;
+    lavaGlow.intensity =
+      34 + Math.sin(elapsed * 3.1) * 7 + Math.cos(elapsed * 5.7) * 4;
+
+    // Ephemeral phasing unnatural anomaly (materializes off-trail for ~22s, then dissolves!)
+    anomalyCooldown -= delta;
+    if (anomalyCooldown <= 0) {
+      anomalyAge = 0;
+      anomalyCooldown = 55 + rng() * 45;
+      const ahead = cameraPos.clone().addScaledVector(cameraForward, 18);
+      const sideOff = (rng() < 0.5 ? -1 : 1) * (4.5 + rng() * 4.0);
+      const ax = ahead.x - cameraForward.z * sideOff;
+      const az = ahead.z + cameraForward.x * sideOff;
+      anomalyGroup.position.set(
+        ax,
+        pathData.getTerrainHeight(ax, az) + 2.8,
+        az,
+      );
+      const showDoor = rng() < 0.45;
+      mobiusMesh.visible = !showDoor;
+      doorwayGroup.visible = showDoor;
+    }
+    let anomalyVisible = false;
+    if (anomalyAge < anomalyDuration) {
+      anomalyAge += delta;
+      const env = Math.sin((anomalyAge / anomalyDuration) * Math.PI);
+      anomalyMat.opacity = env * 0.88;
+      anomalyLight.intensity = env * 14;
+      anomalyGroup.rotation.y = elapsed * 0.35;
+      mobiusMesh.rotation.x = elapsed * 0.22;
+      anomalyGroup.visible = env > 0.02;
+      anomalyVisible = anomalyGroup.visible;
+    } else {
+      anomalyGroup.visible = false;
+    }
+
+    // Relic
+    relicGroup.rotation.y = elapsed * 0.26;
+    relicGroup.position.y =
+      clearingCenter.y + 4.4 + Math.sin(elapsed * 0.85) * 0.42;
+    monolithGlow.position.copy(relicGroup.position);
+
+    // Drifting radiative fog & advection mist sheets coupled to OU wind gusts & Beer-Lambert fogLevel
+    mistMat.opacity = THREE.MathUtils.clamp(
+      0.14 +
+        weatherTelemetry.fogLevel * 0.34 +
+        weatherTelemetry.mistSurge * 0.24,
+      0.08,
+      0.58,
+    );
+    for (const mp of mistPlanes) {
+      mp.mesh.position.x =
+        mp.baseX +
+        Math.sin(elapsed * 0.18 + mp.phase) * 2.6 +
+        weatherTelemetry.windX * 0.55;
+      mp.mesh.position.z =
+        mp.baseZ +
+        Math.cos(elapsed * 0.15 + mp.phase) * 2.6 +
+        weatherTelemetry.windZ * 0.55;
+    }
+
+    // Curios
+    for (const c of curios) {
+      if (c.kind === 'wisp') {
+        c.group.position.y =
+          c.position.y - 1.2 + Math.sin(elapsed * 1.4 + c.phase) * 0.55;
+      }
+      if (c.glowLight && onInteractiveGlow) {
+        toCurio.subVectors(c.position, cameraPos);
+        if (toCurio.lengthSq() < 18 * 18) {
+          if (toCurio.clone().normalize().dot(cameraForward) > 0.95) {
+            onInteractiveGlow((c.phase % 2) - 1);
+          }
+        }
+      }
+    }
+
+    // Update GPU Vertex-Shader Traveling Wind Waves (0.0ms CPU matrix loop — buttery 60 FPS!)
+    gpuWindUniforms.uWindTime.value = elapsed;
+    gpuWindUniforms.uWindX.value =
+      weatherTelemetry.windX * (0.42 + weatherTelemetry.blizzardLevel * 0.55);
+    gpuWindUniforms.uWindZ.value =
+      weatherTelemetry.windZ * (0.42 + weatherTelemetry.blizzardLevel * 0.55);
+
+    // Fireflies & Wildlife
+    fireflySystem.update(
+      elapsed,
+      delta,
+      cameraPos,
+      lanternAimPos,
+      pulse,
+      currentGlowBoost * (1 + Math.min(0.35, stillnessSec * 0.07)),
+    );
+
+    const wildlifeFormula = wildlife.update({
+      elapsed,
+      delta,
+      cameraPos,
+      cameraForward,
+      lanternAimPos,
+      stillnessSec,
+      onOwlCall,
+      onWingRustle,
+      onFrogCroak,
+    });
+
+    // Wet-surface specular reflection boost during rain squalls or near bayou/cove!
+    const wetness =
+      weatherTelemetry.rainLevel * 0.6 +
+      (zone === 'bayou' || zone === 'cove' ? 0.35 : 0);
+    terrainMat.roughness = THREE.MathUtils.lerp(
+      0.92,
+      0.36,
+      Math.min(1, wetness),
+    );
+    stepStoneMat.roughness = THREE.MathUtils.lerp(
+      0.92,
+      0.28,
+      Math.min(1, wetness),
+    );
+
+    // Live-parameterized 28-biome equations (f1) + live dynamic physics (f2) for top-left HUD!
+    const wSpeed = weatherTelemetry.windSpeed.toFixed(1);
+    const gustStr = weatherTelemetry.gustFactor.toFixed(2);
+    const elevStr = `${cameraPos.y >= 0 ? '+' : ''}${cameraPos.y.toFixed(1)}m`;
+
+    const activeFormulas: string[] = [];
+    if (zone === 'bamboo') {
+      activeFormulas.push(
+        `EULER CANTILEVER · x(y) = δ(y/L)²·²  [δ=1.1m, u=${wSpeed}m/s]`,
+      );
+      activeFormulas.push(`INTERNODE FLARE · r(y) = r₀+a·e⁻⁽ʸ/ʷ⁾²  [Δy=1.10m]`);
+    } else if (zone === 'fungi') {
+      activeFormulas.push(
+        `GRAY-SCOTT · ∂u/∂t = D∇²u−uv²+F(1−u)  [F=0.037, k=0.060]`,
+      );
+    } else if (zone === 'ocean') {
+      activeFormulas.push(
+        `JONSWAP SWELL · η = Σ Aᵢcos(kᵢx−ωᵢt)  [storm=${weatherTelemetry.stormAmp.toFixed(2)}×]`,
+      );
+      activeFormulas.push(
+        `WHALE BREACH · y = v₀t−½gt², J₀(kr)e⁻ᵞᵗ  [g=9.81m/s²]`,
+      );
+    } else if (zone === 'lagoon') {
+      activeFormulas.push(`MANTA WAVE · y = A|x|¹·³sin(kz−ωt)  [ω=3.4rad/s]`);
+      activeFormulas.push(
+        `OPTICAL CAUSTICS · I_c ∝ |det(J_∇h)|⁻¹  [t=${(elapsed % 60).toFixed(1)}s]`,
+      );
+    } else if (zone === 'springs') {
+      activeFormulas.push(
+        `GEYSER OSCILLATOR · T = μ+σξ, y = v₀t−½gt²  [elev=${elevStr}]`,
+      );
+    } else if (zone === 'ruins') {
+      activeFormulas.push(`VOUSSOIR ARCH · r(θ) = R₀−λ·fbm(2p)  [span=4.0m]`);
+    } else if (zone === 'seastacks') {
+      activeFormulas.push(
+        `WAVE-CUT NOTCH · r(y) = r₀(1−0.34e⁻⁽ʸ⁻³⁾²)  [surf=${gustStr}×]`,
+      );
+    } else if (zone === 'cloudsea') {
+      activeFormulas.push(
+        `RIDGED MULTIFRACTAL · H = Σ(1−|n|)²·2⁻ᵏ  [elev=${elevStr}]`,
+      );
+      activeFormulas.push(`CLOUD-SEA · y_c = A·fbm(x−vt, z)  [u=${wSpeed}m/s]`);
+    } else if (zone === 'redwood') {
+      activeFormulas.push(`FLUTED TRUNK · r(θ) = r₀(1+ε·cos(9θ))  [H=22.0m]`);
+      activeFormulas.push(`MIE FOG SHAFT · I(θ) ∝ (1−g²)/(1+g²−2gcosθ)^1.5`);
+    } else if (zone === 'caldera') {
+      activeFormulas.push(`BUOYANT FLAME · ∂T/∂t+(u·∇)T = κ∇²T−λT  [T=1420K]`);
+      activeFormulas.push(`BINGHAM LAVA · v(r) ∝ 1−(r/R)ⁿ  [n=2.4]`);
+    } else if (zone === 'willow') {
+      activeFormulas.push(`PARABOLIC DRAPE · z(s) = −k·s²  [gust=${gustStr}×]`);
+    } else if (zone === 'waterfall') {
+      activeFormulas.push(`PLUNGE CASCADE · x = v₀t, y = h₀−½gt²  [H=16.5m]`);
+    } else if (zone === 'jungleriver') {
+      activeFormulas.push(
+        `RIVER MEANDER · θ(s) = θ₀·cos(2πs/L)  [u=${wSpeed}m/s]`,
+      );
+    } else if (zone === 'saltflats') {
+      activeFormulas.push(
+        `VORONOI CRUST · d(p) = min‖p−cᵢ‖  [elev=${elevStr}]`,
+      );
+    } else if (zone === 'peaks') {
+      activeFormulas.push(
+        `RIDGED MULTIFRACTAL · H = Σ(1−|n|)²·2⁻ᵏ  [elev=${elevStr}]`,
+      );
+    } else {
+      activeFormulas.push(
+        `DOMAIN WARP · f(p) = fbm(p+fbm(p))  [elev=${elevStr}]`,
+      );
+      activeFormulas.push(`FRACTAL CANOPY · rₙ = r₀·0.66ⁿ  [gust=${gustStr}×]`);
+    }
+    if (wildlifeFormula) activeFormulas.push(wildlifeFormula);
+    if (skyVisibility > 0.35) {
+      activeFormulas.push(
+        `LUNAR PHASE · I = max(0,n·s)·fbm(maria)  [φ=${(phaseAngle % 6.28).toFixed(2)}rad]`,
+      );
+    }
+
+    // Live-ticking secondary physics equation (f2): active weather PDE OR GPU traveling wind wave!
+    const secondaryFormula = weatherTelemetry.activeFormulaLabel
+      ? `${weatherTelemetry.activeFormulaLabel}  [|u|=${wSpeed}m/s]`
+      : `GPU WIND WAVE · Δp = u·y¹·³⁵sin(kx−ωt)  [vx=${weatherTelemetry.windX >= 0 ? '+' : ''}${weatherTelemetry.windX.toFixed(1)}, vz=${weatherTelemetry.windZ >= 0 ? '+' : ''}${weatherTelemetry.windZ.toFixed(1)}, ${gustStr}×]`;
+
+    const activeFormula = activeFormulas[0];
+
+    // Shooting star
+    meteorCooldown -= delta;
+    if (meteorCooldown <= 0) {
+      meteorAge = 0;
+      meteorCooldown = 26 + rng() * 20;
+      const az = rng() * Math.PI * 2;
+      meteorStart.set(Math.cos(az) * 140, 76 + rng() * 34, Math.sin(az) * 140);
+      meteorDir.set(-Math.sin(az) * 52, -16 - rng() * 10, Math.cos(az) * 52);
+    }
+    if (meteorAge < 1.1) {
+      meteorAge += delta;
+      const t = meteorAge / 1.1;
+      const mPos = meteorGeo.attributes.position as THREE.BufferAttribute;
+      const tailT = Math.max(0, t - 0.18);
+      mPos.setXYZ(
+        0,
+        meteorStart.x + meteorDir.x * tailT,
+        meteorStart.y + meteorDir.y * tailT,
+        meteorStart.z + meteorDir.z * tailT,
+      );
+      mPos.setXYZ(
+        1,
+        meteorStart.x + meteorDir.x * t,
+        meteorStart.y + meteorDir.y * t,
+        meteorStart.z + meteorDir.z * t,
+      );
+      mPos.needsUpdate = true;
+      meteorMat.opacity = Math.sin(t * Math.PI) * 0.95;
+    } else {
+      meteorMat.opacity = 0;
+    }
+
+    // Watchers
+    for (const w of watchers) {
+      toWatcher.subVectors(w.basePosition, cameraPos);
+      const dist = toWatcher.length();
+      toWatcher.normalize();
+      const lookDot = cameraForward.dot(toWatcher);
+      const directStare = THREE.MathUtils.smoothstep(lookDot, 0.87, 0.97);
+      const peripheral =
+        THREE.MathUtils.smoothstep(lookDot, 0.35, 0.78) *
+        (1 - directStare * 0.85);
+      const presence = THREE.MathUtils.clamp(
+        (0.15 + unease * 0.95) * (1 - directStare * w.shyness * 0.85),
+        0,
+        1,
+      );
+      w.group.position.set(
+        w.basePosition.x,
+        w.basePosition.y - directStare * 1.35 * w.shyness,
+        w.basePosition.z,
+      );
+      w.group.lookAt(cameraPos.x, w.group.position.y + 1.8, cameraPos.z);
+      const distFade = THREE.MathUtils.clamp(1 - (dist - 12) / 34, 0, 1);
+      w.bodyMaterial.opacity = presence * distFade * 0.92;
+      w.eyeMaterial.opacity = THREE.MathUtils.clamp(
+        (0.15 + peripheral * 0.85) * unease * distFade,
+        0,
+        0.95,
+      );
+      w.group.visible = w.bodyMaterial.opacity > 0.03;
+    }
+
+    return {
+      weather: weatherTelemetry,
+      activeFormula,
+      activeFormulas,
+      secondaryFormula,
+      psychedelicStrength,
+      anomalyVisible,
+    };
+  };
+
+  // CRITICAL: Three.js frustum-culls InstancedMeshes & dynamically mutated Points/Lines
+  // against their initial bounding sphere at (0,0,0)! Disabling frustumCulled ensures all 28 biomes,
+  // snow/rain/blizzard particles, fireflies, volcanic sparks, midges & meteors render reliably!
+  scene.traverse((obj) => {
+    const anyObj = obj as THREE.Object3D & {
+      isInstancedMesh?: boolean;
+      isPoints?: boolean;
+      isLine?: boolean;
+    };
+    if (anyObj.isInstancedMesh || anyObj.isPoints || anyObj.isLine) {
+      obj.frustumCulled = false;
+    }
+  });
+
+  const dispose = () => {
+    for (const item of disposables) item.dispose();
+  };
+
+  return {
+    scene,
+    fog,
+    lanternLight,
+    lanternTarget,
+    moonMesh,
+    haloMesh,
+    skyMaterial,
+    waterMirror,
+    watchers,
+    mutateSector,
+    setTargetWeather,
+    update,
+    dispose,
+  };
+}

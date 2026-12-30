@@ -31,6 +31,18 @@ export function Header() {
         >
           Translations
         </Link>
+        <Link
+          href="/art"
+          aria-current={
+            pathname === '/art'
+              ? 'page'
+              : pathname.startsWith('/art/')
+                ? 'location'
+                : undefined
+          }
+        >
+          Art
+        </Link>
         <a href="https://news.pscoleman.me/headlines">News</a>
         <ExternalLink href="https://aloglot.com">
           Alloglot <Arrow external />

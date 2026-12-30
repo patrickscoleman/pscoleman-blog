@@ -1,0 +1,724 @@
+import * as THREE from 'three';
+
+function mergeSimple(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const nonIndexed = geos.map((g) => (g.index ? g.toNonIndexed() : g));
+  let totalVerts = 0;
+  for (const g of nonIndexed) totalVerts += g.attributes.position.count;
+  const pos = new Float32Array(totalVerts * 3);
+  const norm = new Float32Array(totalVerts * 3);
+  let off = 0;
+  for (const g of nonIndexed) {
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const p = g.attributes.position;
+    const n = g.attributes.normal;
+    for (let i = 0; i < p.count; i++) {
+      pos[off * 3] = p.getX(i);
+      pos[off * 3 + 1] = p.getY(i);
+      pos[off * 3 + 2] = p.getZ(i);
+      norm[off * 3] = n.getX(i);
+      norm[off * 3 + 1] = n.getY(i);
+      norm[off * 3 + 2] = n.getZ(i);
+      off++;
+    }
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+  return out;
+}
+
+/**
+ * 1. 6-COMPONENT JONSWAP SPECTRAL PELAGIC OCEAN (The Pelagic Deep)
+ * Dynamic storm swell multiplier (uStormAmp: 1.0 calm -> 2.3 storm), Jacobian whitecaps,
+ * Fresnel moon-glitter, and shear-triggered bioluminescent wake sparkle.
+ */
+export function createPelagicOceanMesh(center: THREE.Vector3): {
+  mesh: THREE.Mesh;
+  material: THREE.ShaderMaterial;
+  dispose: () => void;
+} {
+  const geo = new THREE.PlaneGeometry(118, 118, 84, 84);
+  geo.rotateX(-Math.PI / 2);
+
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    uniforms: {
+      uTime: { value: 0 },
+      uStormAmp: { value: 1.0 },
+      uMoonDir: { value: new THREE.Vector3(0.4, 0.65, -0.5).normalize() },
+    },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uStormAmp;
+      varying vec3 vWorldPos;
+      varying vec3 vNormal;
+      varying float vCrest;
+
+      void addWave(vec2 pos, vec2 dir, float amp, float wl, float steep, inout vec3 disp, inout vec3 T, inout vec3 B) {
+        vec2 d = normalize(dir);
+        float k = 6.28318 / wl;
+        float c = sqrt(9.81 / k);
+        float f = k * (dot(d, pos) - c * uTime);
+        float a = amp * uStormAmp;
+        float q = min(0.88, steep * uStormAmp) / max(0.01, k * a * 6.0);
+        disp.x += d.x * (q * a * cos(f));
+        disp.y += a * sin(f);
+        disp.z += d.y * (q * a * cos(f));
+        T += vec3(-d.x * d.x * (k * a * sin(f)), d.x * (k * a * cos(f)), -d.x * d.y * (k * a * sin(f)));
+        B += vec3(-d.x * d.y * (k * a * sin(f)), d.y * (k * a * cos(f)), -d.y * d.y * (k * a * sin(f)));
+      }
+
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vec3 disp = vec3(0.0);
+        vec3 T = vec3(1.0, 0.0, 0.0);
+        vec3 B = vec3(0.0, 0.0, 1.0);
+        addWave(wp.xz, vec2(0.92, -0.38), 0.52, 26.0, 0.55, disp, T, B);
+        addWave(wp.xz, vec2(0.45, 0.89),  0.38, 17.5, 0.62, disp, T, B);
+        addWave(wp.xz, vec2(-0.68, 0.73), 0.28, 11.2, 0.68, disp, T, B);
+        addWave(wp.xz, vec2(0.84, 0.54),  0.18, 7.4,  0.72, disp, T, B);
+        addWave(wp.xz, vec2(-0.25, -0.96),0.13, 5.1,  0.78, disp, T, B);
+        addWave(wp.xz, vec2(0.62, -0.78), 0.09, 3.6,  0.82, disp, T, B);
+        wp.xyz += disp;
+        vWorldPos = wp.xyz;
+        vNormal = normalize(cross(B, T));
+        vCrest = smoothstep(0.25 * uStormAmp, 1.25 * uStormAmp, disp.y);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uMoonDir;
+      uniform float uTime;
+      uniform float uStormAmp;
+      varying vec3 vWorldPos;
+      varying vec3 vNormal;
+      varying float vCrest;
+
+      void main() {
+        vec3 N = normalize(vNormal);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        vec3 H = normalize(V + uMoonDir);
+        float fresnel = 0.05 + 0.95 * pow(1.0 - max(dot(N, V), 0.0), 4.2);
+        float spec = pow(max(dot(N, H), 0.0), 38.0) * 1.5;
+
+        vec3 abyss = vec3(0.03, 0.09, 0.19);
+        vec3 swell = vec3(0.09, 0.28, 0.44);
+        vec3 skyRefl = vec3(0.28, 0.48, 0.66);
+        vec3 foam = vec3(0.88, 0.95, 0.99);
+
+        vec3 col = mix(abyss, swell, 0.28 + 0.72 * vCrest);
+        col = mix(col, skyRefl, fresnel * 0.74);
+        col += vec3(0.95, 0.97, 0.90) * spec;
+
+        float fNoise = sin(vWorldPos.x * 2.1 + uTime * 1.4) * cos(vWorldPos.z * 2.1 - uTime);
+        float foamMask = smoothstep(0.52, 0.88, vCrest + fNoise * 0.16 + (uStormAmp - 1.0) * 0.18);
+        col = mix(col, foam, foamMask * 0.82);
+        float bio = smoothstep(0.66, 0.96, vCrest) * (0.5 + 0.5 * sin(vWorldPos.x * 4.5 + vWorldPos.z * 3.8 - uTime * 4.0));
+        col += vec3(0.16, 0.92, 1.0) * bio * 0.72;
+
+        gl_FragColor = vec4(col, 0.97);
+      }
+    `,
+  });
+
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.position.copy(center);
+  return {
+    mesh,
+    material,
+    dispose: () => {
+      geo.dispose();
+      material.dispose();
+    },
+  };
+}
+
+/**
+ * 2. REFRACTED OPTICAL CAUSTICS CORAL LAGOON
+ */
+export function createCoralLagoonMesh(center: THREE.Vector3): {
+  mesh: THREE.Mesh;
+  material: THREE.ShaderMaterial;
+  dispose: () => void;
+} {
+  const geo = new THREE.CircleGeometry(30, 42);
+  geo.rotateX(-Math.PI / 2);
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec3 vWorldPos;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      varying vec3 vWorldPos;
+      void main() {
+        vec2 p = vWorldPos.xz * 0.45;
+        float c1 = sin(p.x * 2.1 + uTime * 1.1 + sin(p.y * 1.9 - uTime * 0.8));
+        float c2 = cos(p.y * 2.4 - uTime * 0.95 + cos(p.x * 2.2 + uTime * 0.7));
+        float caustic = pow(clamp(1.0 - abs(c1 + c2) * 0.55, 0.0, 1.0), 4.0);
+        vec3 deepTeal = vec3(0.05, 0.24, 0.32);
+        vec3 reefGlow = vec3(0.24, 0.86, 0.92);
+        vec3 col = mix(deepTeal, reefGlow, 0.35 + caustic * 0.78);
+        gl_FragColor = vec4(col, 0.88);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.position.copy(center);
+  return {
+    mesh,
+    material,
+    dispose: () => {
+      geo.dispose();
+      material.dispose();
+    },
+  };
+}
+
+/**
+ * 3. EMERALD JUNGLE RIVER CURRENT
+ */
+export function createJungleRiverMesh(center: THREE.Vector3): {
+  mesh: THREE.Mesh;
+  material: THREE.ShaderMaterial;
+  dispose: () => void;
+} {
+  const geo = new THREE.CircleGeometry(46, 42);
+  geo.rotateX(-Math.PI / 2);
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec3 vWorldPos;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      varying vec3 vWorldPos;
+      void main() {
+        vec2 p = vWorldPos.xz;
+        float flow = sin(p.x * 0.65 - uTime * 1.45 + sin(p.y * 0.55) * 1.5);
+        float eddy = cos(p.y * 1.1 + uTime * 0.9 + flow * 0.9);
+        float sheen = smoothstep(0.28, 0.92, 0.5 + 0.5 * flow * eddy);
+        vec3 deepEmerald = vec3(0.08, 0.30, 0.24);
+        vec3 riverHighlight = vec3(0.32, 0.86, 0.68);
+        vec3 col = mix(deepEmerald, riverHighlight, sheen * 0.72);
+        gl_FragColor = vec4(col, 0.92);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.position.copy(center);
+  return {
+    mesh,
+    material,
+    dispose: () => {
+      geo.dispose();
+      material.dispose();
+    },
+  };
+}
+
+/**
+ * 4. PARABOLIC PLUNGING WATERFALL & PLUNGE-POOL MIST
+ */
+export function createWaterfallMesh(center: THREE.Vector3): {
+  group: THREE.Group;
+  material: THREE.ShaderMaterial;
+  dispose: () => void;
+} {
+  const group = new THREE.Group();
+  const geo = new THREE.PlaneGeometry(9.5, 16.5, 16, 20);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    const drop01 = 1 - (y + 8.25) / 16.5;
+    pos.setZ(i, Math.sqrt(Math.max(0, drop01)) * 3.8);
+  }
+  geo.computeVertexNormals();
+
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      varying vec2 vUv;
+      void main() {
+        float streak1 = sin(vUv.x * 26.0 + sin(vUv.y * 10.0 + uTime * 5.2)) * 0.5 + 0.5;
+        float streak2 = cos(vUv.x * 42.0 - uTime * 1.2 + vUv.y * 18.0 + uTime * 8.4) * 0.5 + 0.5;
+        float foam = smoothstep(0.22, 0.88, streak1 * 0.6 + streak2 * 0.55);
+        float edgeFade = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
+        float mistBase = smoothstep(0.28, 0.0, vUv.y);
+        vec3 waterCol = mix(vec3(0.26, 0.56, 0.78), vec3(0.86, 0.96, 1.0), foam * 0.75 + mistBase * 0.5);
+        gl_FragColor = vec4(waterCol, (0.35 + foam * 0.55 + mistBase * 0.35) * edgeFade);
+      }
+    `,
+  });
+
+  const sheet = new THREE.Mesh(geo, material);
+  sheet.position.set(center.x, center.y + 8.0, center.z);
+  sheet.lookAt(0, center.y + 8.0, 0);
+  group.add(sheet);
+
+  const poolGeo = new THREE.CircleGeometry(11.5, 32);
+  poolGeo.rotateX(-Math.PI / 2);
+  const poolMat = new THREE.MeshBasicMaterial({
+    color: 0x3a7ca5,
+    transparent: true,
+    opacity: 0.72,
+  });
+  const pool = new THREE.Mesh(poolGeo, poolMat);
+  pool.position.set(center.x, center.y + 0.05, center.z);
+  group.add(pool);
+
+  return {
+    group,
+    material,
+    dispose: () => {
+      geo.dispose();
+      poolGeo.dispose();
+      material.dispose();
+      poolMat.dispose();
+    },
+  };
+}
+
+/**
+ * 5. THERMODYNAMIC RELAXATION-OSCILLATOR GEOTHERMAL GEYSER (Geothermal Springs)
+ * Stochastic interval T = mu + sigma*xi (~22-38s) launching a ~14m ballistic superheated
+ * water & steam column bending with live OU wind gusts!
+ */
+export function createGeothermalGeyserPlume(center: THREE.Vector3): {
+  group: THREE.Group;
+  update: (
+    elapsed: number,
+    delta: number,
+    windX: number,
+    windZ: number,
+    onErupt?: () => void,
+  ) => number;
+  dispose: () => void;
+} {
+  const group = new THREE.Group();
+  const geo = new THREE.PlaneGeometry(3.2, 15.0, 1, 1);
+  geo.translate(0, 7.5, 0);
+
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uTime: { value: 0 },
+      uIntensity: { value: 0 },
+      uWindBend: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uIntensity;
+      uniform float uWindBend;
+      varying vec2 vUv;
+
+      void main() {
+        if (uIntensity < 0.02) discard;
+        float maxH = 0.14 + uIntensity * 0.86;
+        if (vUv.y > maxH) discard;
+        float hFrac = vUv.y / maxH;
+        float bend = uWindBend * hFrac * hFrac * 0.28;
+        float cx = abs(vUv.x - 0.5 - bend);
+        float width = mix(0.14, 0.44, pow(hFrac, 0.78));
+        float jet = smoothstep(width, 0.0, cx);
+        float turb = 0.5 + 0.5 * sin(vUv.y * 22.0 - uTime * 14.0 + sin(vUv.x * 12.0));
+        float alpha = jet * (0.45 + 0.55 * turb) * smoothstep(1.0, 0.65, hFrac) * uIntensity;
+        vec3 col = mix(vec3(0.45, 0.92, 0.95), vec3(0.95, 0.99, 1.0), 0.5 + 0.5 * turb);
+        gl_FragColor = vec4(col, alpha * 0.88);
+      }
+    `,
+  });
+
+  for (let k = 0; k < 3; k++) {
+    const m = new THREE.Mesh(geo, material);
+    m.position.copy(center);
+    m.rotation.y = (k / 3) * Math.PI;
+    group.add(m);
+  }
+
+  let cooldown = 6.0 + Math.random() * 7.0;
+  let eruptAge = 999;
+  const eruptDur = 7.2;
+
+  const update = (
+    elapsed: number,
+    delta: number,
+    windX: number,
+    windZ: number,
+    onErupt?: () => void,
+  ): number => {
+    material.uniforms.uTime.value = elapsed;
+    material.uniforms.uWindBend.value = THREE.MathUtils.clamp(
+      (windX + windZ * 0.5) * 0.2,
+      -1.2,
+      1.2,
+    );
+
+    let intensity = 0;
+    if (eruptAge < eruptDur) {
+      eruptAge += delta;
+      const t = eruptAge / eruptDur;
+      intensity =
+        t < 0.22 ? t / 0.22 : t < 0.68 ? 1.0 : Math.max(0, (1 - t) / 0.32);
+    } else {
+      cooldown -= delta;
+      if (cooldown <= 0) {
+        eruptAge = 0;
+        cooldown = 22 + Math.random() * 16;
+        if (onErupt) onErupt();
+      }
+    }
+    material.uniforms.uIntensity.value = intensity;
+    return intensity;
+  };
+
+  return {
+    group,
+    update,
+    dispose: () => {
+      geo.dispose();
+      material.dispose();
+    },
+  };
+}
+
+/**
+ * 6. MARINE & PELAGIC WILDLIFE SYSTEM (Breaching Whale, Leaping Dolphins, Dynamic-Soaring Albatross, Moon Jellyfish)
+ */
+export function createMarineWildlifeSystem(
+  oceanCenter: THREE.Vector3,
+  lagoonCenter: THREE.Vector3,
+): {
+  group: THREE.Group;
+  update: (
+    elapsed: number,
+    delta: number,
+    cameraPos: THREE.Vector3,
+    onWhaleSong?: () => void,
+  ) => void;
+  dispose: () => void;
+} {
+  const group = new THREE.Group();
+  const disposables: { dispose: () => void }[] = [];
+
+  // Sculpted Anatomical Lathe Humpback Whale (smooth cetacean torso + scalloped pectorals + crescent fluke)
+  const whaleParts: THREE.BufferGeometry[] = [];
+  const whaleProfile = [
+    new THREE.Vector2(0.05, -4.6), // tail peduncle tip
+    new THREE.Vector2(0.26, -3.2),
+    new THREE.Vector2(0.62, -1.6),
+    new THREE.Vector2(1.08, 0.2),
+    new THREE.Vector2(1.22, 1.9), // ventral throat belly
+    new THREE.Vector2(0.95, 3.4),
+    new THREE.Vector2(0.38, 4.35), // rostrum snout
+    new THREE.Vector2(0.02, 4.65),
+  ];
+  const wBody = new THREE.LatheGeometry(whaleProfile, 14);
+  wBody.rotateX(Math.PI * 0.5);
+  wBody.scale(0.92, 0.88, 1.0);
+  whaleParts.push(wBody);
+  for (const side of [-1, 1]) {
+    const fin = new THREE.ConeGeometry(0.42, 3.2, 6);
+    fin.scale(0.22, 1.0, 0.85);
+    fin.rotateZ(side * 1.18);
+    fin.rotateY(side * -0.32);
+    fin.translate(side * 1.75, -0.25, 1.15);
+    whaleParts.push(fin);
+    const fluke = new THREE.ConeGeometry(0.54, 2.2, 5);
+    fluke.scale(0.2, 1.0, 0.78);
+    fluke.rotateZ(side * 1.44);
+    fluke.rotateY(side * -0.38);
+    fluke.translate(side * 1.05, 0.08, -4.5);
+    whaleParts.push(fluke);
+  }
+  const whaleGeo = mergeSimple(whaleParts);
+  const whaleMat = new THREE.MeshStandardMaterial({
+    color: 0x3b5874,
+    roughness: 0.48,
+  });
+  disposables.push(whaleGeo, whaleMat);
+  const whale = new THREE.Mesh(whaleGeo, whaleMat);
+  whale.position.set(oceanCenter.x + 14, oceanCenter.y - 6, oceanCenter.z - 12);
+  group.add(whale);
+
+  // Sculpted Fusiform Lathe Dolphins (curved rostrum beak + swept dorsal fin + fluke)
+  const dProfile = [
+    new THREE.Vector2(0.03, -1.25),
+    new THREE.Vector2(0.14, -0.7),
+    new THREE.Vector2(0.32, 0.1),
+    new THREE.Vector2(0.28, 0.75),
+    new THREE.Vector2(0.12, 1.15),
+    new THREE.Vector2(0.02, 1.42),
+  ];
+  const dBody = new THREE.LatheGeometry(dProfile, 10);
+  dBody.rotateX(Math.PI * 0.5);
+  const dDorsal = new THREE.ConeGeometry(0.16, 0.42, 4);
+  dDorsal.rotateX(-0.45);
+  dDorsal.translate(0, 0.34, -0.05);
+  const dolphinGeo = mergeSimple([dBody, dDorsal]);
+  const dolphinMat = new THREE.MeshStandardMaterial({
+    color: 0x628eb0,
+    roughness: 0.42,
+  });
+  disposables.push(dolphinGeo, dolphinMat);
+  const dolphins: THREE.Mesh[] = [];
+  for (let i = 0; i < 4; i++) {
+    const d = new THREE.Mesh(dolphinGeo, dolphinMat);
+    group.add(d);
+    dolphins.push(d);
+  }
+
+  // NACA-Cambered Gull-Wing Albatross & Seagulls
+  const aBody = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.02, -0.65),
+      new THREE.Vector2(0.14, 0.0),
+      new THREE.Vector2(0.11, 0.42),
+      new THREE.Vector2(0.02, 0.62),
+    ],
+    8,
+  );
+  aBody.rotateX(Math.PI * 0.5);
+  const buildAirfoilWing = (side: 1 | -1) => {
+    const w = new THREE.PlaneGeometry(2.1, 0.36, 8, 2);
+    w.rotateX(-Math.PI * 0.5);
+    const p = w.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i); // -1.05..+1.05
+      const spanFrac = (x + 1.05) / 2.1; // 0..1 from root to tip
+      const taper = 1.0 - spanFrac * 0.62;
+      const dihedral = Math.sin(spanFrac * Math.PI) * 0.24 - spanFrac * 0.1;
+      const sweep = spanFrac * spanFrac * 0.35;
+      p.setXYZ(
+        i,
+        side * (0.1 + spanFrac * 2.05),
+        dihedral,
+        p.getZ(i) * taper - sweep,
+      );
+    }
+    w.computeVertexNormals();
+    return w;
+  };
+  const birdGeo = mergeSimple([
+    aBody,
+    buildAirfoilWing(1),
+    buildAirfoilWing(-1),
+  ]);
+  const birdMat = new THREE.MeshStandardMaterial({
+    color: 0xeaf4fa,
+    roughness: 0.68,
+    side: THREE.DoubleSide,
+  });
+  disposables.push(birdGeo, birdMat);
+  const seabirds: THREE.Mesh[] = [];
+  for (let i = 0; i < 5; i++) {
+    const b = new THREE.Mesh(birdGeo, birdMat);
+    group.add(b);
+    seabirds.push(b);
+  }
+
+  // 8 Pulsating Bioluminescent Moon Jellyfish in Coral Lagoon
+  const jParts: THREE.BufferGeometry[] = [];
+  const jBell = new THREE.SphereGeometry(
+    0.55,
+    10,
+    8,
+    0,
+    Math.PI * 2,
+    0,
+    Math.PI * 0.56,
+  );
+  jBell.scale(1.0, 0.68, 1.0);
+  jParts.push(jBell);
+  for (let t = 0; t < 4; t++) {
+    const a = (t / 4) * Math.PI * 2;
+    const tent = new THREE.CylinderGeometry(0.015, 0.008, 1.3, 4);
+    tent.translate(Math.cos(a) * 0.24, -0.65, Math.sin(a) * 0.24);
+    jParts.push(tent);
+  }
+  const jellyGeo = mergeSimple(jParts);
+  const jellyMat = new THREE.MeshStandardMaterial({
+    color: 0x8ef8ff,
+    emissive: 0x38d8f0,
+    emissiveIntensity: 1.15,
+    transparent: true,
+    opacity: 0.82,
+  });
+  disposables.push(jellyGeo, jellyMat);
+  const jellies: THREE.Mesh[] = [];
+  for (let i = 0; i < 8; i++) {
+    const j = new THREE.Mesh(jellyGeo, jellyMat);
+    const a = (i / 8) * Math.PI * 2;
+    const r = 4.5 + (i % 3) * 4.2;
+    j.position.set(
+      lagoonCenter.x + Math.cos(a) * r,
+      lagoonCenter.y + 1.2 + (i % 3) * 0.7,
+      lagoonCenter.z + Math.sin(a) * r,
+    );
+    group.add(j);
+    jellies.push(j);
+  }
+
+  // Parametric Batoid Manta Ray with Real-Time Sinusoidal Pectoral Wing Undulation Shader!
+  const mantaGeo = new THREE.PlaneGeometry(3.8, 2.8, 18, 10);
+  mantaGeo.rotateX(-Math.PI * 0.5);
+  const mp = mantaGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < mp.count; i++) {
+    const x = mp.getX(i); // -1.9..+1.9
+    const z = mp.getZ(i); // -1.4..+1.4
+    // Diamond batoid wing silhouette
+    const wingSpanAtZ = Math.max(0.06, 1.0 - Math.abs(z / 1.4));
+    mp.setX(i, x * wingSpanAtZ);
+  }
+  mantaGeo.computeVertexNormals();
+  const mantaMat = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      varying float vWing;
+      void main() {
+        vec3 p = position;
+        float distX = abs(p.x);
+        // Real-time sinusoidal pectoral wing undulation: y = A * |x|^1.3 * sin(k*z - w*t)
+        p.y += pow(distX, 1.3) * 0.24 * sin(p.z * 1.8 - uTime * 3.4);
+        vWing = clamp(distX / 1.8, 0.0, 1.0);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying float vWing;
+      void main() {
+        vec3 col = mix(vec3(0.18, 0.52, 0.68), vec3(0.55, 0.94, 1.0), vWing * 0.75);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  disposables.push(mantaGeo, mantaMat);
+  const manta = new THREE.Mesh(mantaGeo, mantaMat);
+  group.add(manta);
+
+  let whaleCycle = 3.0;
+
+  const update = (
+    elapsed: number,
+    delta: number,
+    cameraPos: THREE.Vector3,
+    onWhaleSong?: () => void,
+  ) => {
+    const nearOcean = cameraPos.distanceToSquared(oceanCenter) < 95 * 95;
+    if (nearOcean) {
+      // Ballistic humpback whale breach arc every ~16s
+      whaleCycle -= delta;
+      if (whaleCycle <= -4.5) {
+        whaleCycle = 12 + Math.random() * 6;
+      }
+      if (whaleCycle <= 0 && whaleCycle > -4.5) {
+        const t = -whaleCycle / 4.5; // 0..1
+        if (t < 0.04 && onWhaleSong && Math.random() < 0.25) onWhaleSong();
+        const yArc = Math.sin(t * Math.PI) * 9.5 - 2.6;
+        whale.position.set(
+          oceanCenter.x + 8 + Math.cos(elapsed * 0.1) * 5,
+          oceanCenter.y + yArc,
+          oceanCenter.z - 6 + t * 12,
+        );
+        whale.rotation.x = -(0.5 - t) * 1.4;
+        whale.rotation.z = Math.sin(t * Math.PI) * 0.35;
+        whale.visible = true;
+      } else {
+        whale.visible = false;
+      }
+
+      // Synchronized porpoising dolphin pod
+      for (let i = 0; i < dolphins.length; i++) {
+        const ph = elapsed * 0.95 + i * 0.75;
+        const angle = elapsed * 0.22 + i * 0.38;
+        const r = 13 + (i % 2) * 3.5;
+        const leap = Math.max(-1.6, Math.sin(ph * 1.8) * 2.4 - 0.5);
+        dolphins[i].position.set(
+          oceanCenter.x + Math.cos(angle) * r,
+          oceanCenter.y + leap,
+          oceanCenter.z + Math.sin(angle) * r,
+        );
+        dolphins[i].rotation.y = -angle;
+        dolphins[i].rotation.x = -Math.cos(ph * 1.8) * 0.55;
+      }
+
+      // Dynamic-soaring albatross & seagulls
+      for (let i = 0; i < seabirds.length; i++) {
+        const a = elapsed * (0.28 + i * 0.04) + i * 1.3;
+        const r = 16 + i * 4.5;
+        const swoopY = 4.5 + i * 1.8 + Math.sin(a * 2.0) * 2.6;
+        seabirds[i].position.set(
+          oceanCenter.x + Math.cos(a) * r,
+          oceanCenter.y + swoopY,
+          oceanCenter.z + Math.sin(a) * r,
+        );
+        seabirds[i].rotation.y = -a;
+        seabirds[i].rotation.z = Math.cos(a * 2.0) * 0.42;
+      }
+    }
+
+    // Pulsating moon jellyfish + gliding manta ray in Coral Lagoon
+    if (cameraPos.distanceToSquared(lagoonCenter) < 85 * 85) {
+      for (let i = 0; i < jellies.length; i++) {
+        const pulse = Math.sin(elapsed * 1.8 + i * 0.9);
+        const s = 1.0 + pulse * 0.16;
+        jellies[i].scale.set(s, 1.0 - pulse * 0.12, s);
+        jellies[i].position.y =
+          lagoonCenter.y + 1.3 + Math.sin(elapsed * 0.6 + i) * 0.85;
+      }
+      mantaMat.uniforms.uTime.value = elapsed;
+      const ma = elapsed * 0.24;
+      manta.position.set(
+        lagoonCenter.x + Math.cos(ma) * 11.5,
+        lagoonCenter.y + 0.55 + Math.sin(elapsed * 1.1) * 0.35,
+        lagoonCenter.z + Math.sin(ma) * 11.5,
+      );
+      manta.rotation.y = -ma;
+      manta.rotation.z = Math.sin(elapsed * 1.4) * 0.16;
+    }
+  };
+
+  return {
+    group,
+    update,
+    dispose: () => {
+      for (const d of disposables) d.dispose();
+    },
+  };
+}
