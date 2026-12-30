@@ -28,8 +28,10 @@ import {
   createFractalPineTree,
   createFractalStandingStoneGeometry,
   createGiantFungiGeometry,
+  createLavenderSpikeGeometry,
   createLichtenbergVeinGeometry,
   createLilyPadGeometry,
+  createLotusBloomGeometry,
   createMobiusRibbonGeometry,
   createMossyFractalBoulderGeometry,
   createMossyLogGeometry,
@@ -42,6 +44,7 @@ import {
   createStalactiteGeometry,
   createSteppingStoneGeometry,
   createStratifiedCanyonWallGeometry,
+  createSuperformulaLilyGeometry,
   createSweepingSedgeGeometry,
   createVaultedCaveArchGeometry,
   createWatcherCloakGeometry,
@@ -1161,48 +1164,219 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     scene.add(canopyPool);
   }
 
-  // Populate Sparser Biomes: Wildflower Tufts (Rolling Downs & Lavender Moor), Desert Agave (Canyon & Dunes),
-  // L-System Staghorn Coral (Coral Lagoon), Framing Waterfall Gorge Cliffs, & Cloud-Sea Mountain-Peak Islands!
-  const flowerGeo = track(createWildflowerTuftGeometry(709));
-  const flowerMat = track(
-    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 }),
-  );
-  const flowerMesh = new THREE.InstancedMesh(flowerGeo, flowerMat, 140);
+  // --- MATHEMATICALLY MODELED BOTANICAL FLOWERS (Thomas Cluster Drifts + GPU Wind Sway!) ---
+  const placedFlowerAnchors: THREE.Vector3[] = [];
   const fCol = new THREE.Color();
-  let flIdx = 0;
-  for (let i = 0; i < 420 && flIdx < 140; i++) {
-    const isMoor = i % 2 === 0;
-    const pt = pathData.curve.getPointAt(
-      zoneT(isMoor ? 'moor' : 'downs', 0.04 + rng() * 0.92),
+
+  // Helper: Thomas Cluster Process (parent drift centers + Gaussian-radius daughter tufts)
+  const sampleThomasDrifts = (
+    zones: ForestZone[],
+    parentCount: number,
+    daughtersPerParent: number,
+    maxInstances: number,
+    minTrailDist: number,
+    spreadRadius: number,
+  ): { x: number; y: number; z: number; scale: number }[] => {
+    const pts: { x: number; y: number; z: number; scale: number }[] = [];
+    for (let p = 0; p < parentCount && pts.length < maxInstances; p++) {
+      const zId = zones[p % zones.length];
+      const basePt = pathData.curve.getPointAt(zoneT(zId, 0.05 + rng() * 0.9));
+      const pa = rng() * Math.PI * 2;
+      const pr = minTrailDist + 1.2 + rng() * 11.5;
+      const cx = basePt.x + Math.cos(pa) * pr;
+      const cz = basePt.z + Math.sin(pa) * pr;
+      for (
+        let d = 0;
+        d < daughtersPerParent && pts.length < maxInstances;
+        d++
+      ) {
+        // Box-Muller radial Gaussian offset for natural botanical colonies
+        const u1 = Math.max(0.001, rng());
+        const gaussR = Math.sqrt(-2 * Math.log(u1)) * spreadRadius * 0.45;
+        const da = rng() * Math.PI * 2;
+        const fx = cx + Math.cos(da) * gaussR;
+        const fz = cz + Math.sin(da) * gaussR;
+        if (pathData.getDistanceToPath(fx, fz) < minTrailDist) continue;
+        const fy = pathData.getTerrainHeight(fx, fz);
+        pts.push({
+          x: fx,
+          y: fy,
+          z: fz,
+          scale: 0.78 + rng() * 0.62,
+        });
+      }
+    }
+    return pts;
+  };
+
+  // Species 1: Vogel-Spiral Phyllotaxis Meadow Asters / Moon-Daisies
+  const asterGeo = track(createWildflowerTuftGeometry(709));
+  const asterMat = track(
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.76,
+      side: THREE.DoubleSide,
+    }),
+  );
+  applyGpuWind(asterMat, 0.068);
+  const asterPts = sampleThomasDrifts(
+    ['downs', 'clearing', 'steppe', 'birch', 'pines'],
+    22,
+    6,
+    110,
+    2.3,
+    2.8,
+  );
+  const asterMesh = new THREE.InstancedMesh(
+    asterGeo,
+    asterMat,
+    Math.max(1, asterPts.length),
+  );
+  const asterTints = [0xfff8e2, 0xf6fbf8, 0xe2f4ff, 0xffeef2];
+  asterPts.forEach((pt, idx) => {
+    dummy.position.set(pt.x, pt.y - 0.03, pt.z);
+    dummy.scale.setScalar(pt.scale);
+    dummy.rotation.set(
+      (rng() - 0.5) * 0.14,
+      rng() * Math.PI * 2,
+      (rng() - 0.5) * 0.14,
     );
-    const a = rng() * Math.PI * 2;
-    const r = 2.8 + rng() * 14;
-    const fx = pt.x + Math.cos(a) * r;
-    const fz = pt.z + Math.sin(a) * r;
-    if (pathData.getDistanceToPath(fx, fz) < 2.4) continue;
-    dummy.position.set(fx, pathData.getTerrainHeight(fx, fz) - 0.04, fz);
-    dummy.scale.setScalar(0.8 + rng() * 0.95);
+    dummy.updateMatrix();
+    asterMesh.setMatrixAt(idx, dummy.matrix);
+    fCol.setHex(asterTints[idx % asterTints.length]);
+    asterMesh.setColorAt(idx, fCol);
+    if (idx % 6 === 0) {
+      placedFlowerAnchors.push(new THREE.Vector3(pt.x, pt.y + 0.65, pt.z));
+    }
+  });
+  asterMesh.count = asterPts.length;
+  asterMesh.instanceMatrix.needsUpdate = true;
+  if (asterMesh.instanceColor) asterMesh.instanceColor.needsUpdate = true;
+  scene.add(asterMesh);
+
+  // Species 2: Fibonacci-Whorled Lavender & Heather Spikes
+  const lavenderGeo = track(createLavenderSpikeGeometry(713));
+  const lavenderMat = track(
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.8,
+      side: THREE.DoubleSide,
+    }),
+  );
+  applyGpuWind(lavenderMat, 0.062);
+  const lavenderPts = sampleThomasDrifts(
+    ['moor', 'moor', 'downs', 'clearing'],
+    20,
+    6,
+    96,
+    2.2,
+    2.6,
+  );
+  const lavenderMesh = new THREE.InstancedMesh(
+    lavenderGeo,
+    lavenderMat,
+    Math.max(1, lavenderPts.length),
+  );
+  const lavTints = [0xf6ecff, 0xe8e2ff, 0xffecfa, 0xe2ecff];
+  lavenderPts.forEach((pt, idx) => {
+    dummy.position.set(pt.x, pt.y - 0.03, pt.z);
+    dummy.scale.setScalar(pt.scale * 1.05);
+    dummy.rotation.set(
+      (rng() - 0.5) * 0.12,
+      rng() * Math.PI * 2,
+      (rng() - 0.5) * 0.12,
+    );
+    dummy.updateMatrix();
+    lavenderMesh.setMatrixAt(idx, dummy.matrix);
+    fCol.setHex(lavTints[idx % lavTints.length]);
+    lavenderMesh.setColorAt(idx, fCol);
+    if (idx % 8 === 0) {
+      placedFlowerAnchors.push(new THREE.Vector3(pt.x, pt.y + 0.72, pt.z));
+    }
+  });
+  lavenderMesh.count = lavenderPts.length;
+  lavenderMesh.instanceMatrix.needsUpdate = true;
+  if (lavenderMesh.instanceColor) lavenderMesh.instanceColor.needsUpdate = true;
+  scene.add(lavenderMesh);
+
+  // Species 3: Gielis Superformula Cupped Moon-Lilies / Campanulas
+  const moonLilyGeo = track(createSuperformulaLilyGeometry(719));
+  const moonLilyMat = track(
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.72,
+      emissive: 0x1a2024,
+      emissiveIntensity: 0.28,
+      side: THREE.DoubleSide,
+    }),
+  );
+  applyGpuWind(moonLilyMat, 0.055);
+  const lilyPts = sampleThomasDrifts(
+    ['willow', 'bamboo', 'ruins', 'redwood', 'jungleriver'],
+    16,
+    5,
+    64,
+    2.4,
+    2.5,
+  );
+  const moonLilyMesh = new THREE.InstancedMesh(
+    moonLilyGeo,
+    moonLilyMat,
+    Math.max(1, lilyPts.length),
+  );
+  const lilyTints = [0xfff8f2, 0xebf6ff, 0xffeef4, 0xf4fff6];
+  lilyPts.forEach((pt, idx) => {
+    dummy.position.set(pt.x, pt.y - 0.03, pt.z);
+    dummy.scale.setScalar(pt.scale * 1.1);
     dummy.rotation.set(0, rng() * Math.PI * 2, 0);
     dummy.updateMatrix();
-    flowerMesh.setMatrixAt(flIdx, dummy.matrix);
-    fCol.setHex(
-      isMoor
-        ? i % 4 === 0
-          ? 0xc492ff
-          : 0x8c56d8
-        : i % 3 === 0
-          ? 0xffe88a
-          : i % 3 === 1
-            ? 0xeef4e8
-            : 0x88d4ff,
-    );
-    flowerMesh.setColorAt(flIdx, fCol);
-    flIdx++;
+    moonLilyMesh.setMatrixAt(idx, dummy.matrix);
+    fCol.setHex(lilyTints[idx % lilyTints.length]);
+    moonLilyMesh.setColorAt(idx, fCol);
+    if (idx % 6 === 0) {
+      placedFlowerAnchors.push(new THREE.Vector3(pt.x, pt.y + 0.68, pt.z));
+    }
+  });
+  moonLilyMesh.count = lilyPts.length;
+  moonLilyMesh.instanceMatrix.needsUpdate = true;
+  if (moonLilyMesh.instanceColor) moonLilyMesh.instanceColor.needsUpdate = true;
+  scene.add(moonLilyMesh);
+
+  // Species 4: Multi-Tier Fibonacci Floating Water-Lilies / Lotuses
+  const lotusGeo = track(createLotusBloomGeometry(723));
+  const lotusMat = track(
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.68,
+      emissive: 0x18141c,
+      emissiveIntensity: 0.22,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const lotusMesh = new THREE.InstancedMesh(lotusGeo, lotusMat, 38);
+  let ltIdx = 0;
+  const lotusZones: ForestZone[] = ['bayou', 'willow', 'jungleriver', 'lagoon'];
+  for (let i = 0; i < 120 && ltIdx < 38; i++) {
+    const lzId = lotusZones[i % lotusZones.length];
+    const basePt = pathData.curve.getPointAt(zoneT(lzId, 0.08 + rng() * 0.84));
+    const a = rng() * Math.PI * 2;
+    const r = 3.2 + rng() * 10.5;
+    const lx = basePt.x + Math.cos(a) * r;
+    const lz = basePt.z + Math.sin(a) * r;
+    if (pathData.getDistanceToPath(lx, lz) < 2.8) continue;
+    const ly =
+      lzId === 'bayou'
+        ? pathData.bayouCenter.y + 0.04
+        : pathData.getTerrainHeight(lx, lz) + 0.05;
+    dummy.position.set(lx, ly, lz);
+    dummy.scale.setScalar(0.85 + rng() * 0.55);
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    lotusMesh.setMatrixAt(ltIdx++, dummy.matrix);
   }
-  flowerMesh.count = flIdx;
-  flowerMesh.instanceMatrix.needsUpdate = true;
-  if (flowerMesh.instanceColor) flowerMesh.instanceColor.needsUpdate = true;
-  scene.add(flowerMesh);
+  lotusMesh.count = ltIdx;
+  lotusMesh.instanceMatrix.needsUpdate = true;
+  scene.add(lotusMesh);
 
   const agaveGeo = track(createDesertAgaveGeometry(727));
   const agaveMat = track(
@@ -2398,15 +2572,20 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
       new THREE.Vector3(rx, pathData.getTerrainHeight(rx, rz), rz),
     );
   }
-  for (let i = 0; i < 18; i++) {
-    const fz = i % 3 === 0 ? 'moor' : i % 3 === 1 ? 'downs' : 'jungleriver';
-    const ft = (ZONE_BY_ID[fz].progressStart + rng() / ZONE_COUNT) % 1;
-    const pt = pathData.curve.getPointAt(ft);
-    const fx = pt.x + (rng() - 0.5) * 9.0;
-    const fzPos = pt.z + (rng() - 0.5) * 9.0;
-    floraAnchors.flowers.push(
-      new THREE.Vector3(fx, pathData.getTerrainHeight(fx, fzPos), fzPos),
-    );
+  for (const fp of placedFlowerAnchors) {
+    floraAnchors.flowers.push(fp);
+  }
+  if (floraAnchors.flowers.length < 18) {
+    for (let i = 0; i < 12; i++) {
+      const fz = i % 3 === 0 ? 'moor' : i % 3 === 1 ? 'downs' : 'jungleriver';
+      const ft = (ZONE_BY_ID[fz].progressStart + rng() / ZONE_COUNT) % 1;
+      const pt = pathData.curve.getPointAt(ft);
+      const fx = pt.x + (rng() - 0.5) * 9.0;
+      const fzPos = pt.z + (rng() - 0.5) * 9.0;
+      floraAnchors.flowers.push(
+        new THREE.Vector3(fx, pathData.getTerrainHeight(fx, fzPos), fzPos),
+      );
+    }
   }
   const ecological = track(
     new EcologicalInteractionsSystem(pathData, floraAnchors),
@@ -3184,6 +3363,27 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     } else if (zone === 'peaks') {
       activeFormulas.push(
         `HYDRAULIC RIDGE · H = Σ wₖ(1−|n|)²/(1+α‖∇H‖²)  [elev=${elevStr}]`,
+      );
+    } else if (zone === 'downs' || zone === 'steppe' || zone === 'birch') {
+      activeFormulas.push(
+        `PHYLLOTAXIS · θₙ = n·137.508°, rₙ = c√n  [vogel spiral]`,
+      );
+      activeFormulas.push(
+        `DOMAIN WARP · f(p) = fbm(p+fbm(p))  [elev=${elevStr}]`,
+      );
+    } else if (zone === 'moor') {
+      activeFormulas.push(
+        `RACEME TAPER · s(y) = s₀·e⁻ᵃʸ, θₖ = k·φ  [fibonacci spike]`,
+      );
+      activeFormulas.push(
+        `THOMAS DRIFT · X ~ Σ N(cᵢ, σ²I)  [gust=${gustStr}×]`,
+      );
+    } else if (zone === 'bayou' || zone === 'clearing') {
+      activeFormulas.push(
+        `SUPERFORMULA · r(θ) = (|cos(mθ/4)|ⁿ²+|sin(mθ/4)|ⁿ³)^(-1/n₁)`,
+      );
+      activeFormulas.push(
+        `LOTUS WHORLS · βₖ ∈ {24°,50°,74°}, θ = k·φ  [elev=${elevStr}]`,
       );
     } else {
       activeFormulas.push(
