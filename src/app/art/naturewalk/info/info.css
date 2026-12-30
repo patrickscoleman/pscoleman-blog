@@ -1,172 +1,311 @@
-.nw-guide-main {
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 28px 20px 80px;
+/* Full-bleed nocturnal ASCII Field Guide stage (matches /art/naturewalk HUD aesthetic) */
+.nw-guide-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+  background-color: #05080a;
+  background-image:
+    radial-gradient(
+      circle at 50% 0%,
+      rgba(22, 54, 48, 0.24) 0%,
+      rgba(5, 8, 10, 0) 56%
+    ),
+    radial-gradient(rgba(155, 232, 196, 0.06) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    18px 18px;
+  color: #cfe0d4;
+  font-family: ui-monospace, 'SF Mono', Menlo, Monaco, Consolas, monospace;
 }
 
-.nw-guide-nav {
+.nw-guide-hud {
+  position: sticky;
+  top: 0;
+  z-index: 70;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 28px;
-  font-family: ui-monospace, 'SF Mono', Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
-  letter-spacing: 0.14em;
+  padding: calc(10px + env(safe-area-inset-top, 0px))
+    calc(14px + env(safe-area-inset-right, 0px)) 10px
+    calc(14px + env(safe-area-inset-left, 0px));
+  background: linear-gradient(
+    to bottom,
+    rgba(5, 8, 10, 0.96) 0%,
+    rgba(5, 8, 10, 0.84) 76%,
+    transparent 100%
+  );
+  font-size: 11px;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
 }
 
-.nw-guide-links {
+.nw-guide-hud-left {
   display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
 }
 
-.nw-guide-link {
-  color: inherit;
+.nw-guide-hud-title {
+  color: #e8f4ee;
+  white-space: nowrap;
+}
+
+.nw-guide-beacon {
+  color: #a8e8c8;
+  margin-right: 4px;
+}
+
+.nw-guide-hud-meta {
+  color: rgba(176, 212, 198, 0.56);
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nw-guide-hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.nw-guide-hud-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 8px;
+  color: #d8ece1;
   text-decoration: none;
-  border-bottom: 1px solid currentColor;
-  padding-bottom: 2px;
-  opacity: 0.78;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  background: rgba(5, 9, 12, 0.52);
+  text-shadow: 0 0 8px rgba(154, 232, 196, 0.22);
+  transition:
+    color 150ms ease,
+    text-shadow 150ms ease;
 }
 
-.nw-guide-link:hover,
-.nw-guide-link:focus-visible {
-  opacity: 1;
+.nw-guide-hud-btn:hover,
+.nw-guide-hud-btn:focus-visible {
+  color: #9be8c4;
+  text-shadow: 0 0 12px rgba(155, 232, 196, 0.6);
+  outline: none;
+}
+
+.nw-guide-shell {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 20px 18px calc(72px + env(safe-area-inset-bottom, 0px));
 }
 
 .nw-guide-header {
-  margin-bottom: 28px;
+  padding-bottom: 24px;
+  border-bottom: 1px dashed rgba(155, 232, 196, 0.2);
+}
+
+.nw-guide-glyphs {
+  margin-bottom: 12px;
+  font-size: 11px;
+  letter-spacing: 0.36em;
+  color: rgba(155, 232, 196, 0.34);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.nw-guide-kicker {
+  margin: 0 0 8px;
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  color: rgba(155, 232, 196, 0.72);
+  text-transform: uppercase;
 }
 
 .nw-guide-title {
-  margin: 6px 0 10px;
-  font-size: clamp(1.9rem, 4vw, 2.6rem);
-  line-height: 1.12;
+  margin: 0 0 12px;
+  font-size: clamp(1.5rem, 3.6vw, 2.2rem);
   font-weight: 500;
+  letter-spacing: 0.26em;
+  color: #eef8f2;
+  text-shadow: 0 0 18px rgba(155, 232, 196, 0.22);
 }
 
 .nw-guide-lead {
-  max-width: 68ch;
-  margin: 0 0 18px;
-  line-height: 1.6;
-  opacity: 0.84;
+  max-width: 70ch;
+  margin: 0 0 20px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: rgba(207, 224, 212, 0.8);
 }
 
 .nw-guide-toc {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 14px;
-  padding: 12px 0;
-  border-top: 1px solid rgba(127, 127, 127, 0.22);
-  border-bottom: 1px solid rgba(127, 127, 127, 0.22);
-  font-family: ui-monospace, 'SF Mono', Menlo, Monaco, Consolas, monospace;
   font-size: 11px;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
 }
 
 .nw-guide-toc a {
-  color: inherit;
+  color: rgba(207, 224, 212, 0.78);
   text-decoration: none;
-  opacity: 0.76;
+  padding: 4px 2px;
+  transition:
+    color 140ms ease,
+    text-shadow 140ms ease;
 }
 
 .nw-guide-toc a:hover,
 .nw-guide-toc a:focus-visible {
-  opacity: 1;
-  text-decoration: underline;
+  color: #9be8c4;
+  text-shadow: 0 0 10px rgba(155, 232, 196, 0.5);
+  outline: none;
 }
 
 .nw-guide-section {
   margin-top: 44px;
+  scroll-margin-top: 68px;
+}
+
+.nw-guide-section-head {
+  margin-bottom: 18px;
 }
 
 .nw-guide-section-title {
   margin: 0 0 6px;
-  font-size: 1.45rem;
-  font-weight: 500;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  color: #e8f4ee;
+  text-transform: uppercase;
 }
 
 .nw-guide-section-sub {
-  margin: 0 0 20px;
-  opacity: 0.72;
-  font-size: 0.95rem;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: rgba(182, 208, 196, 0.68);
+}
+
+.nw-guide-group {
+  margin-top: 26px;
 }
 
 .nw-guide-group-title {
-  margin: 26px 0 12px;
-  font-family: ui-monospace, 'SF Mono', Menlo, Monaco, Consolas, monospace;
+  margin: 0 0 12px;
   font-size: 11px;
+  font-weight: 500;
   letter-spacing: 0.2em;
+  color: rgba(155, 232, 196, 0.68);
   text-transform: uppercase;
-  opacity: 0.65;
 }
 
 .nw-guide-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 12px;
 }
 
-.nw-guide-card {
+.nw-guide-entry {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 14px 16px;
-  border: 1px solid rgba(127, 127, 127, 0.22);
-  border-radius: 4px;
+  gap: 8px;
+  padding: 14px 15px;
+  background: rgba(7, 13, 18, 0.84);
+  border: 1px solid rgba(155, 232, 196, 0.14);
+  border-left: 2px solid rgba(155, 232, 196, 0.42);
 }
 
-.nw-guide-card-head {
+.nw-guide-entry-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
 }
 
-.nw-guide-card-name {
+.nw-guide-entry-name {
   margin: 0;
-  font-size: 1.02rem;
+  font-size: 12.5px;
   font-weight: 600;
+  letter-spacing: 0.1em;
+  color: #edf7f1;
+  text-transform: uppercase;
 }
 
-.nw-guide-card-tag {
-  font-family: ui-monospace, 'SF Mono', Menlo, Monaco, Consolas, monospace;
+.nw-guide-entry-sym {
+  margin-right: 7px;
+}
+
+.nw-guide-entry-tag {
   font-size: 10px;
   letter-spacing: 0.12em;
+  color: rgba(168, 214, 228, 0.72);
   text-transform: uppercase;
-  opacity: 0.65;
   white-space: nowrap;
 }
 
-.nw-guide-card-desc {
+.nw-guide-entry-desc {
   margin: 0;
-  font-size: 0.9rem;
-  line-height: 1.48;
-  opacity: 0.88;
+  font-size: 12px;
+  line-height: 1.58;
+  color: rgba(207, 224, 212, 0.84);
 }
 
 .nw-guide-meta {
   margin: 0;
-  font-size: 0.82rem;
-  line-height: 1.45;
-  opacity: 0.72;
+  font-size: 11px;
+  line-height: 1.52;
+  color: rgba(182, 206, 196, 0.72);
 }
 
-.nw-guide-meta strong {
-  font-weight: 600;
-  opacity: 0.95;
+.nw-guide-meta-key {
+  color: rgba(155, 232, 196, 0.68);
+  letter-spacing: 0.14em;
+  margin-right: 4px;
 }
 
 .nw-guide-eq {
   margin-top: auto;
-  padding-top: 6px;
-  border-top: 1px dashed rgba(127, 127, 127, 0.2);
-  font-family: ui-monospace, 'SF Mono', Menlo, Monaco, Consolas, monospace;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(155, 232, 196, 0.16);
   font-size: 11px;
-  line-height: 1.4;
-  opacity: 0.85;
+  line-height: 1.48;
+  color: #9be8c4;
   word-break: break-word;
+}
+
+.nw-guide-footer {
+  margin-top: 48px;
+  padding-top: 20px;
+  border-top: 1px dashed rgba(155, 232, 196, 0.2);
+  display: flex;
+  justify-content: center;
+}
+
+@media (max-width: 767px) {
+  .nw-guide-hud-meta {
+    display: none;
+  }
+
+  .nw-guide-hud-title {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+  }
+
+  .nw-guide-hud-btn {
+    font-size: 10px;
+    padding: 6px;
+  }
+
+  .nw-guide-grid {
+    grid-template-columns: 1fr;
+  }
 }

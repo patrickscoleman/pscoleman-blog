@@ -4,7 +4,7 @@ import { pageAlternates, socialMetadata } from '@/lib/site';
 import './naturewalk.css';
 
 const description =
-  'Nature Walk — an interactive nocturnal 3D dithered multi-script ASCII walkthrough across 28 mathematically generated biomes with generative ambient sound.';
+  'Nature Walk — an interactive nocturnal 3D dithered multi-script ASCII walkthrough across 29 mathematically generated biomes with generative ambient sound.';
 
 export const metadata: Metadata = {
   title: 'Nature Walk · Art',

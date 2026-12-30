@@ -517,7 +517,7 @@ export function ProceduralMapModal({
         <div className="nw-map-topbar">
           <div className="nw-map-topbar-left">
             <span className="nw-map-title">
-              3D RELIEF CHART #{String((seed * 137) % 9973).padStart(4, '0')}
+              ● 3D RELIEF CHART #{String((seed * 137) % 9973).padStart(4, '0')}
             </span>
             <span className="nw-map-subtitle">
               · 29 BIOMES · CLICK ANYWHERE TO TELEPORT
@@ -529,13 +529,14 @@ export function ProceduralMapModal({
             </span>
             <button
               type="button"
+              aria-label="Close Map"
               onClick={(e) => {
                 e.stopPropagation();
                 onClose();
               }}
               className="nw-map-close"
             >
-              [ESC] CLOSE
+              {isMobile ? '[X]' : '[ CLOSE ]'}
             </button>
           </div>
         </div>
@@ -544,6 +545,8 @@ export function ProceduralMapModal({
         {mapData.nodes.map((nd) => {
           const isCurrent = nd.meta.index === currentZoneIndex;
           const isHovered = nd.meta.index === hoveredZone;
+          const isActive = isCurrent || isHovered;
+          const label = isMobile ? nd.meta.shortCode : nd.proceduralName;
           return (
             <button
               key={nd.meta.id}
@@ -556,22 +559,19 @@ export function ProceduralMapModal({
               style={{
                 left: `${nd.pctX}%`,
                 top: `${nd.pctY}%`,
-                borderColor:
-                  isCurrent || isHovered
-                    ? nd.meta.mapColorAccent
-                    : `${nd.meta.mapColorPrimary}55`,
-                color:
-                  isCurrent || isHovered ? '#ffffff' : nd.meta.mapColorAccent,
+                color: isActive ? '#ffffff' : nd.meta.mapColorAccent,
               }}
-              className={`nw-map-pin ${isCurrent || isHovered ? 'nw-map-pin--active' : ''}`}
+              className={`nw-map-pin ${isActive ? 'nw-map-pin--active' : ''}`}
             >
+              {isActive ? '[' : ''}
               <span
                 className="nw-map-pin-sym"
                 style={{ color: nd.meta.mapColorAccent }}
               >
                 {isCurrent ? '◎' : nd.meta.mapSymbol}
               </span>
-              {isMobile ? nd.meta.shortCode : nd.proceduralName}
+              {label}
+              {isActive ? ']' : ''}
             </button>
           );
         })}
@@ -624,17 +624,16 @@ export function ProceduralMapModal({
                     onSelectZone(nd.meta.index);
                   }}
                   style={{
-                    borderColor: isCurrent
-                      ? nd.meta.mapColorAccent
-                      : `${nd.meta.mapColorPrimary}66`,
                     color: isCurrent ? '#ffffff' : nd.meta.mapColorAccent,
                   }}
-                  className="nw-map-mobile-chip"
+                  className={`nw-map-mobile-chip${isCurrent ? ' nw-map-mobile-chip--active' : ''}`}
                 >
+                  {isCurrent ? '[ ' : ''}
                   <span style={{ marginRight: 5 }}>
                     {isCurrent ? '◎' : nd.meta.mapSymbol}
                   </span>
                   {nd.proceduralName}
+                  {isCurrent ? ' ]' : ''}
                 </button>
               );
             })}
