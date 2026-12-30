@@ -4416,8 +4416,8 @@ export function createSakuraTree(seed = 887): FractalTreeGeometries {
   const woodParts: THREE.BufferGeometry[] = [];
   const foliageParts: THREE.BufferGeometry[] = [];
 
-  const cPetalInner = new THREE.Color(0xd88ca4);
-  const cPetalOuter = new THREE.Color(0xfae8ef);
+  const cPetalInner = new THREE.Color(0x6e3a4c);
+  const cPetalOuter = new THREE.Color(0xa8687c);
 
   const fork = new THREE.Vector3(
     (rng() - 0.5) * 0.35,

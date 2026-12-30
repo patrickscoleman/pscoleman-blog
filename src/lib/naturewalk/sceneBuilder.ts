@@ -3974,7 +3974,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
                 : 'woodland';
         const paletteHex =
           leafSpecies === 'sakura'
-            ? [0xf6d8e4, 0xe8b2c6, 0xfff0f5]
+            ? [0xbd8498, 0x9e6478, 0xcfa0b0]
             : leafSpecies === 'birch'
               ? [0xdfb64a, 0xeed078, 0xc89a38]
               : leafSpecies === 'maple'
