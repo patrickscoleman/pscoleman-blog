@@ -12,10 +12,10 @@ import type { ForestHudState } from '@/lib/naturewalk/types';
 import { ProceduralMapModal } from './ProceduralMapModal';
 
 const INITIAL_HUD: ForestHudState = {
-  isPlaying: true,
+  isPlaying: false,
   zone: 'pines',
   zoneIndex: 0,
-  zoneLabel: 'WHISPERING PINES',
+  zoneLabel: '',
   weatherLabel: 'MOONLIT MIST',
   activeFormula: 'DOMAIN WARP · f(p) = fbm(p+fbm(p))  [elev=+0.0m]',
   secondaryFormula:
@@ -448,9 +448,7 @@ export function NatureWalkCanvas() {
 
         <div className="nw-entry-card">
           <div className="nw-entry-title">NATURE WALK</div>
-          <div className="nw-entry-subtitle">
-            {hud.zoneLabel} · SOUND RECOMMENDED
-          </div>
+          <div className="nw-entry-subtitle">SOUND RECOMMENDED</div>
           <button
             type="button"
             className="nw-entry-btn"
