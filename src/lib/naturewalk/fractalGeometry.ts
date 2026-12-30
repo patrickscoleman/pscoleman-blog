@@ -1262,12 +1262,17 @@ export function createMobiusRibbonGeometry(
 
 // --- V11 CANYON, CAVERN & MAP-ACCURATE DISTANT HORIZON GEOMETRIES ---
 
-/** Horizontally stratified earthen canyon mesa/butte with stepped sedimentary ledges & desert varnish */
+/**
+ * Horizontally stratified receding sandstone canyon cliff buttress with basal talus apron (34°),
+ * stepped sedimentary bedding planes, vertical jointing fissures & desert varnish patina.
+ * Steps BACKWARD as it rises: r(y) = r_base * (1 - 0.38*(y/H)^0.85) so cliffs never overhang the trail!
+ */
 export function createStratifiedCanyonWallGeometry(
   seed = 443,
 ): THREE.BufferGeometry {
-  const geo = new THREE.CylinderGeometry(3.5, 4.3, 12.2, 16, 18);
-  geo.translate(0, 5.7, 0);
+  const height = 13.5;
+  const geo = new THREE.BoxGeometry(8.8, height, 5.2, 12, 18, 6);
+  geo.translate(0, height * 0.5 - 0.4, 0);
   const pos = geo.attributes.position;
   const colors = new Float32Array(pos.count * 3);
 
@@ -1276,27 +1281,44 @@ export function createStratifiedCanyonWallGeometry(
   const cSandstone = new THREE.Color(0x94816a);
   const cLimestoneSeam = new THREE.Color(0xb2a692);
   const cDesertVarnish = new THREE.Color(0x363438);
+  const cTalusDust = new THREE.Color(0x645547);
   const tmp = new THREE.Color();
 
   for (let i = 0; i < pos.count; i++) {
     const vx = pos.getX(i);
     const vy = pos.getY(i);
     const vz = pos.getZ(i);
-    // Quantized horizontal stair-step sedimentary ledges (reads as flat mesa rock, never rising flames)
-    const layer = vy * 0.65;
+    const yNorm = THREE.MathUtils.clamp(vy / height, 0, 1);
+
+    // Receding amphitheater profile: steps back as it climbs + 34° basal talus apron at foot
+    const recede = 1.0 - 0.42 * Math.pow(yNorm, 0.85);
+    const talusFlare =
+      yNorm < 0.24 ? Math.pow(1 - yNorm / 0.24, 1.6) * 0.52 : 0;
+
+    // Quantized horizontal sedimentary bedding ledges (~1.6m benches)
+    const layer = vy * 0.62;
     const stepIdx = Math.floor(layer);
     const frac = layer - stepIdx;
-    const shelf = Math.sin(stepIdx * 1.9 + seed) * 0.16;
+    const shelf = Math.sin(stepIdx * 2.1 + seed) * 0.14;
     const ledgeLip =
-      (frac < 0.22 ? 0.1 : -0.04) * (0.6 + 0.4 * Math.cos(stepIdx * 2.7));
+      (frac < 0.2 ? 0.08 : -0.04) * (0.6 + 0.4 * Math.cos(stepIdx * 2.7));
+
+    // Vertical jointing fissures + wind/rain erosion gullies
+    const joint = Math.abs(Math.sin(vx * 0.95 + seed * 0.7)) < 0.08 ? -0.22 : 0;
     const gully =
-      fbm3D(vx * 0.55 + seed, vy * 0.08, vz * 0.55 - seed, 3) * 0.24;
-    const capTaper = vy > 10.8 ? 0.96 : 1.0;
-    const scale = (1.0 + shelf + ledgeLip + gully) * capTaper;
-    pos.setXYZ(i, vx * scale, vy, vz * scale);
+      fbm3D(vx * 0.35 + seed, vy * 0.09, vz * 0.35 - seed, 3) * 0.38;
+
+    const zScale = Math.max(0.28, recede + talusFlare + shelf + ledgeLip);
+    const xScale = 0.88 + 0.18 * (1 - yNorm * 0.35);
+    pos.setXYZ(
+      i,
+      vx * xScale + gully * 0.35,
+      vy,
+      vz * zScale + joint + gully * 0.6,
+    );
 
     const band =
-      0.5 + 0.5 * Math.sin(vy * 1.85 + fbm2D(vx * 0.24, vz * 0.24, 2) * 1.1);
+      0.5 + 0.5 * Math.sin(vy * 1.85 + fbm2D(vx * 0.22, vz * 0.22, 2) * 1.05);
     tmp.copy(cShaleUmber).lerp(cClaystone, Math.min(1, band * 1.35));
     if (band > 0.52) {
       tmp.lerp(cSandstone, Math.min(1, (band - 0.52) * 2.0));
@@ -1304,10 +1326,13 @@ export function createStratifiedCanyonWallGeometry(
     if (band > 0.8) {
       tmp.lerp(cLimestoneSeam, (band - 0.8) / 0.2);
     }
+    if (yNorm < 0.2) {
+      tmp.lerp(cTalusDust, (1 - yNorm / 0.2) * 0.48);
+    }
     // Subtle vertical desert-varnish rainwater patina streaks
-    const varnish = fbm2D(vx * 1.1 + seed * 0.3, vz * 1.1 - seed * 0.2, 2);
-    if (varnish > 0.38) {
-      tmp.lerp(cDesertVarnish, Math.min(0.45, (varnish - 0.38) * 0.95));
+    const varnish = fbm2D(vx * 0.85 + seed * 0.3, vz * 0.85 - seed * 0.2, 2);
+    if (varnish > 0.36 && yNorm > 0.18) {
+      tmp.lerp(cDesertVarnish, Math.min(0.48, (varnish - 0.36) * 0.95));
     }
     colors[i * 3] = tmp.r;
     colors[i * 3 + 1] = tmp.g;

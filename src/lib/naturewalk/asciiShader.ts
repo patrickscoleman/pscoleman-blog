@@ -186,7 +186,9 @@ const TEMPORAL_FRAGMENT_SHADER = /* glsl */ `
     }
 
     vec3 blended = mix(prev, curr, clamp(alpha, 0.005, 0.92));
-    gl_FragColor = vec4(blended, 1.0);
+    // Pack temporal motion-blur energy into alpha channel for motion-only rainbow shimmer!
+    float motionEnergy = clamp(diff * 8.5, 0.0, 1.0);
+    gl_FragColor = vec4(blended, motionEnergy);
   }
 `;
 
@@ -257,6 +259,8 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
   uniform float uPrismPattern;   // 0..4 (Random Sweep, Newton Rings, fBM Oil-Slick, Chladni Wave, Julia Fractal)
   uniform float uPrismAngle;     // Random azimuth angle / seed per bloom
   uniform vec2 uPrismFocus;      // Random focus UV for Newton rings / Julia center
+  uniform float uPrismScope;     // 0=Sky Veil, 1=All-Over, 2=Shape Edges, 3=Motion-Blur Trails
+  uniform float uEdgeWarp;       // Gentle wavy/bendy 3D depth-silhouette contour warp
   uniform vec2 uGhostOffset;     // #5 Retinal Double-Exposure Echo (in cells)
   uniform float uGhostStrength;
   uniform float uWaveDrift;      // #6 Harmonic Wave-Ribbon Drift (sinusoidal row shimmer)
@@ -525,13 +529,22 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     vec3 sceneRgb = acesFilm(combinedHdr * 1.05);
     float hdrExcess = max(0.0, dot(combinedHdr, vec3(0.299, 0.587, 0.114)) - 0.85);
 
-    // Zero-cost hardware DepthTexture silhouette & linear distance sampling
+    // Zero-cost hardware DepthTexture silhouette & linear distance sampling (+ optional wavy edge bend!)
+    vec2 depthUv = sampleUv;
+    if (uEdgeWarp > 0.0001) {
+      depthUv = clamp(
+        sampleUv + vec2(sin(sampleUv.y * 16.0 + uTime * 2.4), cos(sampleUv.x * 13.0 - uTime * 1.9)) * uEdgeWarp,
+        0.001,
+        0.999
+      );
+    }
     vec2 dTap = (cellSize * 0.65) / uResolution;
-    float dC = linearizeDepth(texture2D(tDepth, sampleUv).r);
-    float dL = linearizeDepth(texture2D(tDepth, clamp(sampleUv + vec2(-dTap.x, 0.0), 0.001, 0.999)).r);
-    float dR = linearizeDepth(texture2D(tDepth, clamp(sampleUv + vec2( dTap.x, 0.0), 0.001, 0.999)).r);
-    float dD = linearizeDepth(texture2D(tDepth, clamp(sampleUv + vec2(0.0, -dTap.y), 0.001, 0.999)).r);
-    float dU = linearizeDepth(texture2D(tDepth, clamp(sampleUv + vec2(0.0,  dTap.y), 0.001, 0.999)).r);
+    float dC = linearizeDepth(texture2D(tDepth, depthUv).r);
+    float dL = linearizeDepth(texture2D(tDepth, clamp(depthUv + vec2(-dTap.x, 0.0), 0.001, 0.999)).r);
+    float dR = linearizeDepth(texture2D(tDepth, clamp(depthUv + vec2( dTap.x, 0.0), 0.001, 0.999)).r);
+    float dD = linearizeDepth(texture2D(tDepth, clamp(depthUv + vec2(0.0, -dTap.y), 0.001, 0.999)).r);
+    float dU = linearizeDepth(texture2D(tDepth, clamp(depthUv + vec2(0.0,  dTap.y), 0.001, 0.999)).r);
+    float motionEnergy = texture2D(tScene, sampleUv).a;
     float minNeighborD = min(min(dL, dR), min(dD, dU));
     float dGx = (dR - dL) / max(1.8, dC);
     float dGy = (dU - dD) / max(1.8, dC);
@@ -736,13 +749,27 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     }
     vec3 glyphColor = floor(clamp(rawGlyphColor + bayerCell * 0.09, 0.0, 0.999) * qSteps) / (qSteps - 1.0);
 
-    // Glitch #4: Diverse Spectral Iridescence & Fractal Interference (6 palettes x 5 mathematical topologies!)
-    if (uPrismStrength > 0.01 && glyphIdx > 0.5 && edgeMag > 0.045) {
+    // Glitch #4: 4-Mode Varied Spectral Iridescence (Sky Veil / All-Over / Shape Edges / Motion-Blur Trails)
+    if (uPrismStrength > 0.01 && glyphIdx > 0.5) {
       vec2 field = evalPrismField(cellCenterUv, aspect, uPrismPattern, uPrismAngle, uPrismFocus, uTime);
-      float pMask = field.y * smoothstep(0.045, 0.16, edgeMag) * uPrismStrength;
+      float scopeMask = 0.0;
+      if (uPrismScope < 0.5) {
+        // Mode 0: Sky & Horizon Aurora Veil
+        scopeMask = smoothstep(0.68, 0.96, normDepth) * smoothstep(0.26, 0.72, cellCenterUv.y);
+      } else if (uPrismScope < 1.5) {
+        // Mode 1: All-Over Spectral Wash
+        scopeMask = 0.45 + 0.55 * smoothstep(0.03, 0.14, edgeMag);
+      } else if (uPrismScope < 2.5) {
+        // Mode 2: Shape Edges & 3D Silhouettes Only
+        scopeMask = isDepthContour ? 1.0 : smoothstep(0.055, 0.16, edgeMag) * 0.62;
+      } else {
+        // Mode 3: Motion-Blur & Velocity Trails Only
+        scopeMask = smoothstep(0.08, 0.42, motionEnergy);
+      }
+      float pMask = field.y * scopeMask * uPrismStrength;
       if (pMask > 0.01) {
         vec3 specCol = evalSpectralPalette(field.x + ditheredLum * 0.55, uPrismPalette);
-        glyphColor = mix(glyphColor, specCol * (0.50 + 0.50 * ditheredLum), pMask * 0.68);
+        glyphColor = mix(glyphColor, specCol * (0.52 + 0.48 * ditheredLum), pMask * 0.72);
       }
     }
 
@@ -915,6 +942,8 @@ export function createAsciiPostMaterial(
       uPrismPattern: { value: 0.0 },
       uPrismAngle: { value: 0.8 },
       uPrismFocus: { value: new THREE.Vector2(0.5, 0.5) },
+      uPrismScope: { value: 0.0 },
+      uEdgeWarp: { value: 0.0 },
       uGhostOffset: { value: new THREE.Vector2(2.0, 0.0) },
       uGhostStrength: { value: 0.0 },
       uWaveDrift: { value: 0.0 },

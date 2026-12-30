@@ -2046,16 +2046,22 @@ export class WildlifeSystem {
         Math.sin(elapsed * 34 + df.phase + Math.PI * 0.5) * 0.42;
     }
 
-    // === 15. SOARING NIGHT HERON (Slow Bowed Wingbeats ~1.6Hz + Lazy Coastal Glides) ===
-    this.heronAngle += delta * 0.2;
-    const hx = this.heronCenter.x + Math.cos(this.heronAngle) * 14;
-    const hz = this.heronCenter.z + Math.sin(this.heronAngle) * 12;
-    const hy = this.heronCenter.y + Math.sin(this.heronAngle * 2.0) * 1.8;
-    this.heronGroup.position.set(hx, hy, hz);
-    this.heronGroup.rotation.y = -this.heronAngle;
-    this.heronGroup.rotation.z = Math.cos(this.heronAngle * 2.0) * 0.22;
+    // === 15. SOARING NIGHT HERON (Meandering Figure-8 + Asymmetric Bowed Wingbeats + Body Heave) ===
+    this.heronAngle += delta * 0.19;
+    const ha = this.heronAngle;
+    const hx =
+      this.heronCenter.x + Math.cos(ha) * 14 + Math.sin(ha * 0.5) * 4.5;
+    const hz = this.heronCenter.z + Math.sin(ha) * 12;
+    const hy = this.heronCenter.y + Math.sin(ha * 2.0) * 1.8;
+    const hvx = -Math.sin(ha) * 14 * 0.19 + Math.cos(ha * 0.5) * 2.25 * 0.19;
+    const hvz = Math.cos(ha) * 12 * 0.19;
     const hGlideGate = Math.sin(elapsed * 0.55) > -0.2 ? 1.0 : 0.12;
-    const hFlap = Math.sin(elapsed * 3.1) * 0.44 * hGlideGate;
+    const hPhi = elapsed * 3.1;
+    const hHeave = -Math.sin(hPhi) * 0.09 * hGlideGate;
+    this.heronGroup.position.set(hx, hy + hHeave, hz);
+    this.heronGroup.rotation.y = Math.atan2(hvx, hvz);
+    this.heronGroup.rotation.z = Math.cos(ha * 2.0) * 0.24;
+    const hFlap = Math.sin(hPhi + 0.34 * Math.sin(hPhi)) * 0.46 * hGlideGate;
     this.heronLeftWing.rotation.z = hFlap;
     this.heronRightWing.rotation.z = -hFlap;
 

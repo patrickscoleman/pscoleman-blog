@@ -192,14 +192,16 @@ export class ForestEngine {
     | 'paper-fade'
     | 'ink-bleed'
     | 'glyph-echo'
-    | 'lunar-split' = 'wave-drift';
+    | 'lunar-split'
+    | 'edge-warp' = 'wave-drift';
   private glitchParamY = 0.5;
   private glitchParamX = 0.5;
   private glitchSlipDir = 1;
   private glitchEchoChar = 96;
-  // V20: Randomized spectral palette (0..5) & interference/fractal pattern (0..4) per prism bloom
+  // V20: Randomized spectral palette (0..5), interference/fractal pattern (0..4), & scope (0=sky, 1=all, 2=edges, 3=motion)
   private prismPalette = 0;
   private prismPattern = 0;
+  private prismScope = 0;
   private prismAngle = 0.8;
   private prismFocusX = 0.5;
   private prismFocusY = 0.5;
@@ -1017,6 +1019,7 @@ export class ForestEngine {
     let inkBleed = 0;
     let glyphEcho = 0;
     let lunarSplit = 0;
+    let edgeWarp = 0;
 
     if (this.glitchActiveTime > 0) {
       this.glitchActiveTime -= delta;
@@ -1033,7 +1036,7 @@ export class ForestEngine {
       else if (this.glitchKind === 'slide-v')
         tearCells = this.glitchSlipDir * Math.round(env * 4.5);
       else if (this.glitchKind === 'rustle') scatterStrength = env * 0.9;
-      else if (this.glitchKind === 'edge-prism') prismStrength = env * 0.78;
+      else if (this.glitchKind === 'edge-prism') prismStrength = env * 0.84;
       else if (this.glitchKind === 'echo') ghostStrength = env * 0.85;
       else if (this.glitchKind === 'wave-drift') waveDrift = env * 0.95;
       else if (this.glitchKind === 'palimpsest') palimpsest = env * 0.92;
@@ -1041,8 +1044,9 @@ export class ForestEngine {
       else if (this.glitchKind === 'ink-bleed') inkBleed = env * 0.92;
       else if (this.glitchKind === 'glyph-echo') glyphEcho = env * 0.95;
       else if (this.glitchKind === 'lunar-split') lunarSplit = env * 0.9;
+      else if (this.glitchKind === 'edge-warp') edgeWarp = env * 0.0068;
     } else {
-      this.glitchCooldown -= delta * (0.85 + effectiveUnease * 0.55);
+      this.glitchCooldown -= delta * (0.9 + effectiveUnease * 0.55);
       if (this.glitchCooldown <= 0) {
         const isDisintegrating = this.musicLine.includes('DISINTEGRATE');
         const isSerene =
@@ -1059,6 +1063,8 @@ export class ForestEngine {
           'lunar-split',
           'text-slide',
           'edge-prism',
+          'edge-prism',
+          'edge-warp',
           'slide-h',
           'glyph-echo',
         ];
@@ -1066,6 +1072,8 @@ export class ForestEngine {
           'paper-fade',
           'glyph-echo',
           'ink-bleed',
+          'edge-prism',
+          'edge-warp',
           'slide-h',
           'slide-v',
           'rustle',
@@ -1081,8 +1089,10 @@ export class ForestEngine {
         this.glitchDuration =
           this.glitchKind === 'palimpsest' ||
           this.glitchKind === 'wave-drift' ||
-          this.glitchKind === 'paper-fade'
-            ? 1.15 + Math.random() * 0.65
+          this.glitchKind === 'paper-fade' ||
+          this.glitchKind === 'edge-prism' ||
+          this.glitchKind === 'edge-warp'
+            ? 1.35 + Math.random() * 0.95
             : this.glitchKind === 'slide-h' || this.glitchKind === 'slide-v'
               ? 0.48 + Math.random() * 0.34
               : 0.72 + Math.random() * 0.48;
@@ -1092,16 +1102,18 @@ export class ForestEngine {
         this.glitchSlipDir = Math.random() < 0.5 ? -1 : 1;
         this.glitchEchoChar = this.wordField.getActiveHaikuCharIndex();
         if (this.glitchKind === 'edge-prism') {
-          // Pick a fresh spectral palette & mathematical interference/fractal topology every bloom!
+          // Pick a fresh spectral palette, interference/fractal topology & scope (sky/all/edges/motion)!
           this.prismPalette =
             (this.prismPalette + 1 + Math.floor(Math.random() * 5)) % 6;
           this.prismPattern =
             (this.prismPattern + 1 + Math.floor(Math.random() * 4)) % 5;
+          this.prismScope =
+            (this.prismScope + 1 + Math.floor(Math.random() * 3)) % 4;
           this.prismAngle = Math.random() * Math.PI * 2;
           this.prismFocusX = 0.25 + Math.random() * 0.5;
           this.prismFocusY = 0.25 + Math.random() * 0.5;
         }
-        this.glitchCooldown = 5.8 + Math.random() * 5.2;
+        this.glitchCooldown = 4.4 + Math.random() * 4.2;
 
         if (this.glitchKind === 'text-slide') {
           const horiz = Math.random() < 0.65;
@@ -1312,6 +1324,8 @@ export class ForestEngine {
       this.prismFocusX,
       this.prismFocusY,
     );
+    u.uPrismScope.value = this.prismScope;
+    u.uEdgeWarp.value = edgeWarp;
     (u.uGhostOffset.value as THREE.Vector2).set(this.glitchSlipDir * 2.0, 0.0);
     u.uGhostStrength.value = ghostStrength;
     u.uWaveDrift.value = waveDrift;
