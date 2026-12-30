@@ -18,6 +18,45 @@ export interface MapReliefInput {
   lagoonV: number;
 }
 
+export interface MapProjectedNode {
+  x: number;
+  y: number;
+  visible: boolean;
+}
+
+/** Natural nocturnal earth/foliage/stone biome palettes for the 3D relief sculpture */
+const NATURAL_BIOME_PALETTE: Record<string, [string, string]> = {
+  pines: ['#204432', '#4c7c5e'],
+  clearing: ['#2c5236', '#668f5e'],
+  downs: ['#385a3a', '#7c9c64'],
+  peaks: ['#4c5c68', '#b8ccd8'],
+  cloudsea: ['#586c7c', '#c6dae6'],
+  glacier: ['#5c7e96', '#cfe8f6'],
+  springs: ['#466668', '#8ab8b4'],
+  caldera: ['#2a2020', '#7c4230'],
+  canyon: ['#6e4832', '#b8825a'],
+  dunes: ['#7c6444', '#c4a678'],
+  saltflats: ['#7a8488', '#cfd8dc'],
+  steppe: ['#5e5834', '#a6985e'],
+  moor: ['#464252', '#867892'],
+  birch: ['#4a5e40', '#c8b472'],
+  bamboo: ['#24523c', '#5ea678'],
+  redwood: ['#3a3c2a', '#8c5c42'],
+  fungi: ['#32484e', '#6ea298'],
+  cavern: ['#2c343e', '#68788a'],
+  ruins: ['#405248', '#8a9e92'],
+  willow: ['#2c5442', '#6ea082'],
+  bayou: ['#284434', '#5c7c60'],
+  cove: ['#3e5c5a', '#8ab0a8'],
+  seastacks: ['#3c4a52', '#7e9098'],
+  watchers: ['#243430', '#58746a'],
+  ocean: ['#14283e', '#3c6c8c'],
+  jungleriver: ['#1e4c36', '#4c8e64'],
+  lagoon: ['#1e666e', '#5cbcb8'],
+  waterfall: ['#2a5256', '#72a8ae'],
+  quarry: ['#4c5458', '#98a2a6'],
+};
+
 const RELIEF_VERTEX_SHADER = /* glsl */ `
   attribute vec3 aColorPrimary;
   attribute vec3 aColorAccent;
@@ -131,64 +170,63 @@ const RELIEF_FRAGMENT_SHADER = /* glsl */ `
       float squall = smoothstep(0.56, 0.86, fbm(p * 0.09 + vec2(-uTime * 0.06, uTime * 0.04)));
       float shelf = smoothstep(uSeaLevel - 0.14, uSeaLevel, vElev);
 
-      vec3 deepSea = vec3(0.05, 0.14, 0.28);
-      vec3 midSea = vec3(0.14, 0.36, 0.62);
-      vec3 foam = vec3(0.58, 0.86, 1.0);
+      vec3 deepSea = vec3(0.06, 0.13, 0.22);
+      vec3 midSea = vec3(0.14, 0.30, 0.44);
+      vec3 foam = vec3(0.58, 0.76, 0.84);
 
-      col = mix(deepSea, midSea, shelf * 0.65 + swell * 0.45);
-      float crest = smoothstep(0.68, 0.94, swell + squall * 0.22);
-      float shoreFoam = smoothstep(uSeaLevel - 0.045, uSeaLevel, vElev) * (0.45 + 0.55 * swell);
-      col = mix(col, foam, clamp(crest * 0.55 + shoreFoam * 0.72, 0.0, 0.92));
-      col *= 0.72 + 0.42 * diff;
+      col = mix(deepSea, midSea, shelf * 0.65 + swell * 0.42);
+      float crest = smoothstep(0.70, 0.95, swell + squall * 0.22);
+      float shoreFoam = smoothstep(uSeaLevel - 0.045, uSeaLevel, vElev) * (0.42 + 0.52 * swell);
+      col = mix(col, foam, clamp(crest * 0.42 + shoreFoam * 0.58, 0.0, 0.86));
+      col *= 0.74 + 0.40 * diff;
     } else if (vWaterMask > 0.5) {
       // Flowing inland rivers & lakes with organic fBM current shimmer
       float flow = fbm(vWorldPos.xz * 0.95 + vec2(0.0, -uTime * 0.85));
-      col = mix(vec3(0.12, 0.46, 0.68), vec3(0.46, 0.90, 1.0), flow);
+      col = mix(vec3(0.14, 0.36, 0.48), vec3(0.42, 0.72, 0.80), flow);
     } else {
-      // 3D Moonlit Relief Terrain with crisp glowing topographic contour bands
+      // 3D Moonlit Natural Relief Terrain with subtle topographic contour lines
       float landH = clamp((vElev - uSeaLevel) / max(0.01, 1.0 - uSeaLevel), 0.0, 1.0);
-      vec3 baseCol = mix(vColorPrimary * 0.78, vColorAccent, landH * 0.48 + rim);
+      vec3 baseCol = mix(vColorPrimary * 0.86, vColorAccent, landH * 0.52 + rim * 0.6);
 
-      // Alpine snow crest tint on the highest peaks
-      if (landH > 0.76) {
-        baseCol = mix(baseCol, vec3(0.86, 0.95, 1.0), smoothstep(0.76, 0.94, landH) * 0.65);
+      // Natural alpine granite & snow crest tint on the highest ridges
+      if (landH > 0.74) {
+        baseCol = mix(baseCol, vec3(0.80, 0.88, 0.94), smoothstep(0.74, 0.95, landH) * 0.72);
       }
 
       // 3D Moonlight hillshading
-      col = baseCol * (0.34 + 0.86 * diff) + vColorAccent * rim * 0.35;
+      col = baseCol * (0.36 + 0.84 * diff) + vColorAccent * rim * 0.22;
 
-      // Crisp topographic contour lines derived directly from 3D height
-      float contourFreq = 9.0;
+      // Subtle engraved topographic contour lines derived directly from 3D height
+      float contourFreq = 8.5;
       float fCont = fract(vElev * contourFreq);
-      float contLine = 1.0 - smoothstep(0.0, 0.075, min(fCont, 1.0 - fCont));
-      col = mix(col, mix(vColorAccent, vec3(0.95, 0.99, 1.0), 0.32), contLine * 0.58);
+      float contLine = 1.0 - smoothstep(0.0, 0.065, min(fCont, 1.0 - fCont));
+      col = mix(col, mix(vColorAccent, vec3(0.90, 0.95, 0.96), 0.25), contLine * 0.34);
 
-      // Stochastic convective fBM magma veins & intermittent volcanic fissure eruptions near Caldera
+      // Restrained convective fBM magma veins near Caldera
       float dCaldera = length(vUv - uCalderaUv);
-      if (dCaldera < 0.085) {
-        float calMask = smoothstep(0.085, 0.012, dCaldera);
+      if (dCaldera < 0.075) {
+        float calMask = smoothstep(0.075, 0.014, dCaldera);
         vec2 mp = vWorldPos.xz * 0.65;
         float veinA = fbm(mp + vec2(uTime * 0.14, -uTime * 0.09));
         float veinB = fbm(mp * 1.9 - vec2(uTime * 0.11, uTime * 0.16));
-        float crack = smoothstep(0.42, 0.78, 1.0 - abs(veinA - veinB) * 3.4);
-        // Non-periodic fissure flare via irrational harmonics
+        float crack = smoothstep(0.46, 0.80, 1.0 - abs(veinA - veinB) * 3.4);
         float flare = pow(max(0.0, sin(uTime * 0.73) * sin(uTime * 1.19 + 1.4)), 4.0);
-        vec3 basalt = vec3(0.18, 0.08, 0.07);
-        vec3 magma = mix(vec3(1.0, 0.30, 0.08), vec3(1.0, 0.88, 0.38), clamp(crack + flare * 0.65, 0.0, 1.0));
-        col = mix(col, mix(basalt, magma, clamp(crack * 0.9 + flare * 0.4, 0.0, 1.0)), calMask);
+        vec3 basalt = vec3(0.14, 0.09, 0.08);
+        vec3 magma = mix(vec3(0.88, 0.32, 0.12), vec3(1.0, 0.74, 0.34), clamp(crack + flare * 0.55, 0.0, 1.0));
+        col = mix(col, mix(basalt, magma, clamp(crack * 0.82 + flare * 0.35, 0.0, 1.0)), calMask);
       }
 
-      // Shimmering optical caustic glints near Coral Lagoon
+      // Soft turquoise shoal caustics near Coral Lagoon
       float dLagoon = length(vUv - uLagoonUv);
       if (dLagoon < 0.07) {
         float lagMask = smoothstep(0.07, 0.01, dLagoon);
         float cWave = abs(sin(vWorldPos.x * 2.1 + uTime * 1.3) * cos(vWorldPos.z * 2.3 - uTime * 1.1));
-        col += vec3(0.20, 0.85, 0.92) * smoothstep(0.55, 0.95, cWave) * lagMask * 0.45;
+        col += vec3(0.18, 0.64, 0.68) * smoothstep(0.58, 0.95, cWave) * lagMask * 0.32;
       }
 
       // Drifting high-altitude cloud wisps breathing softly across ridges
-      float cloud = smoothstep(0.66, 0.92, fbm(vWorldPos.xz * 0.14 + vec2(-uTime * 0.12, uTime * 0.04)));
-      col = mix(col, vec3(0.72, 0.86, 0.96), cloud * smoothstep(0.45, 0.85, landH) * 0.32);
+      float cloud = smoothstep(0.68, 0.92, fbm(vWorldPos.xz * 0.14 + vec2(-uTime * 0.12, uTime * 0.04)));
+      col = mix(col, vec3(0.68, 0.78, 0.86), cloud * smoothstep(0.48, 0.86, landH) * 0.24);
     }
 
     // Highlight hovered biome territory cleanly
@@ -352,10 +390,22 @@ export class Map3DRenderer {
   private startTime = performance.now();
   private lastTime = performance.now();
 
-  private targetTiltX = 0;
-  private targetTiltY = 0;
-  private smoothTiltX = 0;
-  private smoothTiltY = 0;
+  private targetAzimuth = 0.0;
+  private smoothAzimuth = 0.0;
+  private targetPolar = 0.68; // ~39° oblique tabletop sculpture angle
+  private smoothPolar = 0.68;
+  private targetRadius = 26.5;
+  private smoothRadius = 26.5;
+  private cssWidth = 1280;
+  private cssHeight = 800;
+  private plinthMesh!: THREE.Mesh;
+  private tableMesh!: THREE.Mesh;
+  private projNodes: { u: number; v: number; y: number }[] = [];
+  private onFrameProject?: (
+    projected: MapProjectedNode[],
+    azimuthRad: number,
+  ) => void;
+  private projectedScratch: MapProjectedNode[] = [];
 
   private rippleCooldown = 9.0 + Math.random() * 8.0;
   private rippleAge = 999;
@@ -396,6 +446,30 @@ export class Map3DRenderer {
     this.reliefMaterial = material;
     this.reliefMesh = new THREE.Mesh(geometry, material);
     this.scene.add(this.reliefMesh);
+
+    // Sculpted geological plinth slab + subtle dark tabletop rim underneath the relief map
+    const plinthGeo = new THREE.BoxGeometry(
+      this.planeW + 0.32,
+      1.25,
+      this.planeH + 0.32,
+    );
+    const plinthMat = new THREE.MeshBasicMaterial({ color: 0x10181d });
+    this.plinthMesh = new THREE.Mesh(plinthGeo, plinthMat);
+    this.plinthMesh.position.set(0, -0.66, 0);
+    this.scene.add(this.plinthMesh);
+
+    const tableGeo = new THREE.PlaneGeometry(
+      this.planeW * 2.4,
+      this.planeH * 2.4,
+    );
+    tableGeo.rotateX(-Math.PI * 0.5);
+    const tableMat = new THREE.MeshBasicMaterial({ color: 0x060a0e });
+    this.tableMesh = new THREE.Mesh(tableGeo, tableMat);
+    this.tableMesh.position.set(0, -1.32, 0);
+    this.scene.add(this.tableMesh);
+
+    this.cssWidth = width;
+    this.cssHeight = height;
 
     this.postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.postScene = new THREE.Scene();
@@ -484,13 +558,14 @@ export class Map3DRenderer {
             (e - input.seaLevel) / Math.max(0.01, 1 - input.seaLevel),
           );
           const reliefY = isRiv
-            ? Math.max(0.04, Math.pow(landH, 1.25) * 1.45 - 0.1)
-            : 0.1 + Math.pow(landH, 1.25) * 1.75;
+            ? Math.max(0.05, Math.pow(landH, 1.2) * 1.8 - 0.12)
+            : 0.14 + Math.pow(landH, 1.2) * 2.55;
           pos.setY(vi, reliefY);
 
           const meta = ZONE_LIST[Math.max(0, z)] ?? ZONE_LIST[0];
-          tmpP.set(meta.mapColorPrimary);
-          tmpA.set(meta.mapColorAccent);
+          const nat = NATURAL_BIOME_PALETTE[meta.id];
+          tmpP.set(nat ? nat[0] : meta.mapColorPrimary);
+          tmpA.set(nat ? nat[1] : meta.mapColorAccent);
         }
 
         colorsP[vi * 3] = tmpP.r;
@@ -547,12 +622,51 @@ export class Map3DRenderer {
     this.reliefMaterial.uniforms.uCurrentZone.value = currentZoneIndex;
   }
 
-  setPointerTilt(nx: number, ny: number) {
-    this.targetTiltX = THREE.MathUtils.clamp(nx, -1, 1);
-    this.targetTiltY = THREE.MathUtils.clamp(ny, -1, 1);
+  /** Smoothly orbits the 3D tabletop sculpture (free 360° spin + oblique tilt) */
+  orbitBy(dAzimuth: number, dPolar: number) {
+    this.targetAzimuth += dAzimuth;
+    this.targetPolar = THREE.MathUtils.clamp(
+      this.targetPolar + dPolar,
+      0.28,
+      1.14,
+    );
   }
 
-  /** True 3D raycast picking onto the tilted relief plane (zero parallax drift!) */
+  /** Smoothly zooms closer/farther from the 3D tabletop sculpture */
+  zoomBy(dRadius: number) {
+    this.targetRadius = THREE.MathUtils.clamp(
+      this.targetRadius + dRadius,
+      14.5,
+      36.0,
+    );
+  }
+
+  /** Resets smoothly to north-up tabletop sculpture angle */
+  resetView() {
+    this.targetAzimuth = 0;
+    this.targetPolar = 0.68;
+    this.targetRadius = 26.5;
+  }
+
+  /** Registers 3D node positions to be projected into screen CSS pixels every frame (zero React re-renders!) */
+  setFrameProjector(
+    nodes: { u: number; v: number; elev: number; seaLevel: number }[],
+    callback: (projected: MapProjectedNode[], azimuthRad: number) => void,
+  ) {
+    this.projNodes = nodes.map((nd) => {
+      const landH = Math.max(
+        0,
+        (nd.elev - nd.seaLevel) / Math.max(0.01, 1 - nd.seaLevel),
+      );
+      const y =
+        nd.elev < nd.seaLevel ? 0.12 : 0.25 + Math.pow(landH, 1.2) * 2.55;
+      return { u: nd.u, v: nd.v, y };
+    });
+    this.projectedScratch = nodes.map(() => ({ x: 0, y: 0, visible: true }));
+    this.onFrameProject = callback;
+  }
+
+  /** True 3D raycast picking onto the orbiting relief sculpture (zero parallax drift!) */
   pickUvAtNdc(ndcX: number, ndcY: number): { u: number; v: number } | null {
     this.camera.updateMatrixWorld();
     this.ndcTmp.set(ndcX, ndcY);
@@ -565,19 +679,10 @@ export class Map3DRenderer {
     return { u, v };
   }
 
-  /** Projects a relief-grid (u, v) through the actual 3D camera into screen percentages */
-  projectUvToPct(u: number, v: number): { pctX: number; pctY: number } {
-    this.camera.updateMatrixWorld();
-    this.projTmp.set((u - 0.5) * this.planeW, 0.45, (v - 0.5) * this.planeH);
-    this.projTmp.project(this.camera);
-    return {
-      pctX: (this.projTmp.x * 0.5 + 0.5) * 100,
-      pctY: (-this.projTmp.y * 0.5 + 0.5) * 100,
-    };
-  }
-
   resize(width: number, height: number) {
     if (this.disposed || width <= 0 || height <= 0) return;
+    this.cssWidth = width;
+    this.cssHeight = height;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
@@ -599,25 +704,59 @@ export class Map3DRenderer {
     this.lastTime = now;
     const elapsed = (now - this.startTime) * 0.001;
 
-    // Mild, refined oblique 3D camera parallax tilt so ridges catch moonlight without exaggeration
-    const lerpK = 1 - Math.exp(-delta * 4.5);
-    this.smoothTiltX = THREE.MathUtils.lerp(
-      this.smoothTiltX,
-      this.targetTiltX,
+    // Smooth damped spherical turntable orbit around the 3D relief sculpture
+    const lerpK = 1 - Math.exp(-delta * 8.0);
+    this.smoothAzimuth = THREE.MathUtils.lerp(
+      this.smoothAzimuth,
+      this.targetAzimuth,
       lerpK,
     );
-    this.smoothTiltY = THREE.MathUtils.lerp(
-      this.smoothTiltY,
-      this.targetTiltY,
+    this.smoothPolar = THREE.MathUtils.lerp(
+      this.smoothPolar,
+      this.targetPolar,
+      lerpK,
+    );
+    this.smoothRadius = THREE.MathUtils.lerp(
+      this.smoothRadius,
+      this.targetRadius,
       lerpK,
     );
 
+    const sinP = Math.sin(this.smoothPolar);
+    const cosP = Math.cos(this.smoothPolar);
     this.camera.position.set(
-      this.smoothTiltX * 0.9,
-      26.6 - this.smoothTiltY * 0.25,
-      1.8 + this.smoothTiltY * 0.75,
+      Math.sin(this.smoothAzimuth) * sinP * this.smoothRadius,
+      cosP * this.smoothRadius,
+      Math.cos(this.smoothAzimuth) * sinP * this.smoothRadius,
     );
-    this.camera.lookAt(0, 0.15, 0);
+    this.camera.lookAt(0, 0.3, 0);
+    this.camera.updateMatrixWorld();
+
+    // Project every biome's 3D terrain peak into CSS screen pixels at 60fps (zero React re-renders!)
+    if (this.onFrameProject && this.projNodes.length > 0) {
+      for (let i = 0; i < this.projNodes.length; i++) {
+        const pn = this.projNodes[i];
+        this.projTmp.set(
+          (pn.u - 0.5) * this.planeW,
+          pn.y + 0.35,
+          (pn.v - 0.5) * this.planeH,
+        );
+        this.projTmp.project(this.camera);
+        const sx = (this.projTmp.x * 0.5 + 0.5) * this.cssWidth;
+        const sy = (-this.projTmp.y * 0.5 + 0.5) * this.cssHeight;
+        const vis =
+          this.projTmp.z >= -1 &&
+          this.projTmp.z <= 1 &&
+          sx > 16 &&
+          sx < this.cssWidth - 16 &&
+          sy > 46 &&
+          sy < this.cssHeight - 58;
+        this.projectedScratch[i].x = sx;
+        this.projectedScratch[i].y = sy;
+        this.projectedScratch[i].visible = vis;
+      }
+      this.onFrameProject(this.projectedScratch, this.smoothAzimuth);
+    }
 
     // Occasional subtle concentric pre-ASCII ripple across the 3D relief map
     this.rippleCooldown -= delta;
@@ -661,6 +800,10 @@ export class Map3DRenderer {
     if (this.rafId !== null) cancelAnimationFrame(this.rafId);
     this.reliefMesh.geometry.dispose();
     this.reliefMaterial.dispose();
+    this.plinthMesh.geometry.dispose();
+    (this.plinthMesh.material as THREE.Material).dispose();
+    this.tableMesh.geometry.dispose();
+    (this.tableMesh.material as THREE.Material).dispose();
     this.postMaterial.dispose();
     this.glyphAtlas.dispose();
     this.rt.dispose();

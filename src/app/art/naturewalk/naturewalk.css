@@ -57,8 +57,12 @@
   position: relative;
   width: 100%;
   height: 100%;
-  cursor: crosshair;
+  cursor: grab;
   touch-action: none;
+}
+
+.nw-map-surface:active {
+  cursor: grabbing;
 }
 
 .nw-map-canvas {

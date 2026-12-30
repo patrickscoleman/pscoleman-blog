@@ -14,6 +14,7 @@ import {
   createAutumnMapleTree,
   createBambooClusterGeometry,
   createBasaltColumnClusterGeometry,
+  createBotanicalLeafAlphaTexture,
   createBrainCoralGeometry,
   createBroadleafClumpGeometry,
   createBrokenColumnGeometry,
@@ -2111,6 +2112,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   scene.add(monolithGlow);
 
   // --- FRACTAL TREES & BIOME-SPECIFIC LANDMARKS ---
+  const leafAlphaTex = track(createBotanicalLeafAlphaTexture());
   const barkMat = track(
     new THREE.MeshStandardMaterial({ color: 0x7e5c45, roughness: 0.9 }),
   );
@@ -2121,6 +2123,8 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     new THREE.MeshStandardMaterial({
       color: 0x52946e,
       roughness: 0.85,
+      alphaMap: leafAlphaTex,
+      alphaTest: 0.44,
       side: THREE.DoubleSide,
     }),
   );
@@ -2129,6 +2133,8 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.84,
+      alphaMap: leafAlphaTex,
+      alphaTest: 0.44,
       side: THREE.DoubleSide,
     }),
   );
