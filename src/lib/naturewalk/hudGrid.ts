@@ -1,9 +1,18 @@
 import * as THREE from 'three';
 import { charToAtlasIndex } from './words';
 
-export type HudHoverTarget = 'map' | 'sound' | 'full' | 'info' | 'exit' | null;
+export type HudHoverTarget =
+  | 'map'
+  | 'sound'
+  | 'full'
+  | 'info'
+  | 'exit'
+  | 'enter-sound'
+  | 'enter-silent'
+  | null;
 
 export interface HudRenderInput {
+  hasEntered: boolean;
   isPlaying: boolean;
   mapOpen: boolean;
   zenFullscreen: boolean;
@@ -173,11 +182,57 @@ export class HudGrid {
     };
   }
 
+  static getEntryLayout(
+    cols: number,
+    rows: number,
+    topRowOffset: number,
+    compact: boolean,
+  ): {
+    topRow: number;
+    marginX: number;
+    exitLabel: string;
+    exitCol: number;
+    titleText: string;
+    titleRow: number;
+    titleCol: number;
+    soundLabel: string;
+    soundRow: number;
+    soundCol: number;
+    silentLabel: string;
+    silentRow: number;
+    silentCol: number;
+  } {
+    const topRow = Math.max(1, Math.min(8, 1 + topRowOffset));
+    const marginX = compact ? 1 : 2;
+    const exitLabel = compact ? '[ART]' : '[ ART ]';
+    const exitCol = Math.max(2, cols - marginX - exitLabel.length);
+    const centerRow = Math.max(6, Math.floor(rows * 0.46));
+    const titleText = '● NATURE WALK';
+    const soundLabel = '[ ENTER WITH SOUND ]';
+    const silentLabel = '[ ENTER SILENTLY ]';
+    return {
+      topRow,
+      marginX,
+      exitLabel,
+      exitCol,
+      titleText,
+      titleRow: centerRow - 3,
+      titleCol: Math.max(1, Math.floor((cols - titleText.length) * 0.5)),
+      soundLabel,
+      soundRow: centerRow,
+      soundCol: Math.max(1, Math.floor((cols - soundLabel.length) * 0.5)),
+      silentLabel,
+      silentRow: centerRow + 3,
+      silentCol: Math.max(1, Math.floor((cols - silentLabel.length) * 0.5)),
+    };
+  }
+
   update(input: HudRenderInput) {
     const beatBucket = input.isPlaying && input.beatPulse > 0.35 ? 1 : 0;
     const sig = [
       this.width,
       this.height,
+      input.hasEntered ? 1 : 0,
       input.compact ? 1 : 0,
       input.zenFullscreen ? 1 : 0,
       input.topRowOffset,
@@ -200,6 +255,60 @@ export class HudGrid {
     this.lastSignature = sig;
 
     this.data.fill(0);
+
+    // Pre-entry Quiet Threshold rendered directly inside the WebGL ASCII grid (100% on-brand!)
+    if (!input.hasEntered) {
+      const L = HudGrid.getEntryLayout(
+        this.width,
+        this.height,
+        input.topRowOffset,
+        input.compact,
+      );
+      this.writeText(
+        L.exitCol,
+        L.topRow,
+        L.exitLabel,
+        input.hoverTarget === 'exit' ? ROLE_HOVER : ROLE_META,
+        this.width - 1,
+        input.hoverTarget === 'exit' ? 255 : 210,
+      );
+      // Soft dark cell-wash halo behind the threshold text so it reads calmly over any biome
+      for (let r = L.titleRow - 1; r <= L.silentRow + 1; r++) {
+        for (
+          let c = Math.max(1, L.soundCol - 3);
+          c <= Math.min(this.width - 2, L.soundCol + L.soundLabel.length + 2);
+          c++
+        ) {
+          this.setWash(c, r, 118);
+        }
+      }
+      this.writeText(
+        L.titleCol,
+        L.titleRow,
+        L.titleText,
+        ROLE_ACCENT,
+        this.width - 1,
+        245,
+      );
+      this.writeText(
+        L.soundCol,
+        L.soundRow,
+        L.soundLabel,
+        input.hoverTarget === 'enter-sound' ? ROLE_HOVER : ROLE_BUTTON,
+        this.width - 1,
+        255,
+      );
+      this.writeText(
+        L.silentCol,
+        L.silentRow,
+        L.silentLabel,
+        input.hoverTarget === 'enter-silent' ? ROLE_HOVER : ROLE_META,
+        this.width - 1,
+        input.hoverTarget === 'enter-silent' ? 250 : 190,
+      );
+      this.texture.needsUpdate = true;
+      return;
+    }
 
     const topRow = Math.max(1, Math.min(8, 1 + input.topRowOffset));
     const marginX = input.compact ? 1 : 2;

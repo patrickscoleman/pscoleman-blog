@@ -33,6 +33,8 @@ const INITIAL_HUD: ForestHudState = {
   beatPulse: 0,
   cellSizeCss: 9.0,
   hudCellCss: HUD_CELL_CSS_DESKTOP,
+  hudCols: 128,
+  hudRows: 72,
   isCompact: false,
 };
 
@@ -424,6 +426,16 @@ export function NatureWalkCanvas() {
     mapCenterFromRight - mapWidth * 0.5,
   );
 
+  // Exact pixel-aligned invisible accessible hitboxes over WebGL ASCII threshold cells
+  const topRowOffset = Math.round(safeTopPx / cell);
+  const entryLayout = HudGrid.getEntryLayout(
+    hud.hudCols || 128,
+    hud.hudRows || 72,
+    topRowOffset,
+    compact,
+  );
+  const entryBtnH = Math.max(44, cell * 3.0);
+
   return (
     <main
       ref={stageRef}
@@ -449,44 +461,69 @@ export function NatureWalkCanvas() {
     >
       <canvas ref={canvasRef} className="nw-canvas" />
 
-      <div
-        className={`nw-entry-overlay${entered ? ' nw-entry-overlay--hidden' : ''}`}
-        aria-hidden={entered}
-      >
-        <button
-          type="button"
-          className="nw-entry-exit"
-          tabIndex={entered ? -1 : 0}
-          onClick={handleExitToArt}
-        >
-          [ ART ]
-        </button>
+      {!entered && (
+        <>
+          <button
+            type="button"
+            aria-label="Back to Art index"
+            onClick={handleExitToArt}
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseEnter={() => engineRef.current?.setHudHover('exit')}
+            onMouseLeave={() => engineRef.current?.setHudHover(null)}
+            onFocus={() => engineRef.current?.setHudHover('exit')}
+            onBlur={() => engineRef.current?.setHudHover(null)}
+            style={{
+              top: `${hitTop}px`,
+              right: `${exitRight}px`,
+              width: `${exitWidth}px`,
+              height: `${hitHeight}px`,
+            }}
+            className="nw-hitbox"
+          >
+            {entryLayout.exitLabel}
+          </button>
 
-        <div className="nw-entry-card">
-          <div className="nw-entry-title">
-            <span className="nw-entry-beacon" aria-hidden="true">
-              ●
-            </span>{' '}
-            NATURE WALK
-          </div>
           <button
             type="button"
-            className="nw-entry-btn"
-            tabIndex={entered ? -1 : 0}
+            aria-label="Enter Nature Walk with sound"
             onClick={(e) => handleEnterWalk(true, e)}
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseEnter={() => engineRef.current?.setHudHover('enter-sound')}
+            onMouseLeave={() => engineRef.current?.setHudHover(null)}
+            onFocus={() => engineRef.current?.setHudHover('enter-sound')}
+            onBlur={() => engineRef.current?.setHudHover(null)}
+            style={{
+              top: `${(entryLayout.soundRow + 0.5) * cell - entryBtnH * 0.5}px`,
+              left: `${(entryLayout.soundCol - 1) * cell}px`,
+              width: `${(entryLayout.soundLabel.length + 2) * cell}px`,
+              height: `${entryBtnH}px`,
+            }}
+            className="nw-hitbox"
           >
-            [ ENTER WITH SOUND ]
+            {entryLayout.soundLabel}
           </button>
+
           <button
             type="button"
-            className="nw-entry-silent"
-            tabIndex={entered ? -1 : 0}
+            aria-label="Enter Nature Walk silently"
             onClick={(e) => handleEnterWalk(false, e)}
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseEnter={() => engineRef.current?.setHudHover('enter-silent')}
+            onMouseLeave={() => engineRef.current?.setHudHover(null)}
+            onFocus={() => engineRef.current?.setHudHover('enter-silent')}
+            onBlur={() => engineRef.current?.setHudHover(null)}
+            style={{
+              top: `${(entryLayout.silentRow + 0.5) * cell - entryBtnH * 0.5}px`,
+              left: `${(entryLayout.silentCol - 1) * cell}px`,
+              width: `${(entryLayout.silentLabel.length + 2) * cell}px`,
+              height: `${entryBtnH}px`,
+            }}
+            className="nw-hitbox"
           >
-            [ ENTER SILENTLY ]
+            {entryLayout.silentLabel}
           </button>
-        </div>
-      </div>
+        </>
+      )}
 
       {entered && !zenFullscreen && (
         <>
