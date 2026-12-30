@@ -1,4 +1,5 @@
 import type { MetadataRoute } from 'next';
+import { getArtEntries } from '@/lib/art';
 import { getTranslations } from '@/lib/translations';
 
 export default function sitemap(): MetadataRoute.Sitemap {
@@ -6,6 +7,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     '/',
     '/translations',
     ...getTranslations().map((entry) => `/translations/${entry.slug}`),
+    '/art',
+    ...getArtEntries().map((entry) => `/art/${entry.slug}`),
   ].map((pathname) => ({
     url: `https://pscoleman.me${pathname}`,
   }));

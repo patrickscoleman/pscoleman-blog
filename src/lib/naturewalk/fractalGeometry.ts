@@ -1,0 +1,1928 @@
+import * as THREE from 'three';
+
+// --- DETERMINISTIC HASH & FRACTAL NOISE (2D / 3D fBM & Ridged Multifractal) ---
+
+function createRng(seed: number) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function hash2(ix: number, iy: number): number {
+  const n = Math.sin(ix * 127.1 + iy * 311.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+
+function hash3(ix: number, iy: number, iz: number): number {
+  const n = Math.sin(ix * 127.1 + iy * 311.7 + iz * 74.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+
+function fade(t: number): number {
+  return t * t * t * (t * (t * 6 - 15) + 10);
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+export function valueNoise2D(x: number, y: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = fade(x - ix);
+  const fy = fade(y - iy);
+
+  const a = hash2(ix, iy);
+  const b = hash2(ix + 1, iy);
+  const c = hash2(ix, iy + 1);
+  const d = hash2(ix + 1, iy + 1);
+
+  return lerp(lerp(a, b, fx), lerp(c, d, fx), fy);
+}
+
+export function fbm2D(x: number, y: number, octaves = 4): number {
+  let value = 0;
+  let amp = 0.5;
+  let freq = 1.0;
+  let norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    value += amp * (valueNoise2D(x * freq, y * freq) * 2 - 1);
+    norm += amp;
+    freq *= 2.04;
+    amp *= 0.5;
+  }
+  return value / norm;
+}
+
+/** 4-octave domain-warped fBM for natural eroded ridges and hollows */
+export function domainWarpedFbm2D(x: number, y: number): number {
+  const wx = fbm2D(x + 3.1, y - 1.7, 3) * 1.45;
+  const wy = fbm2D(x - 2.4, y + 5.2, 3) * 1.45;
+  return fbm2D(x + wx, y + wy, 4);
+}
+
+export function valueNoise3D(x: number, y: number, z: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const iz = Math.floor(z);
+  const fx = fade(x - ix);
+  const fy = fade(y - iy);
+  const fz = fade(z - iz);
+
+  const n000 = hash3(ix, iy, iz);
+  const n100 = hash3(ix + 1, iy, iz);
+  const n010 = hash3(ix, iy + 1, iz);
+  const n110 = hash3(ix + 1, iy + 1, iz);
+  const n001 = hash3(ix, iy, iz + 1);
+  const n101 = hash3(ix + 1, iy, iz + 1);
+  const n011 = hash3(ix, iy + 1, iz + 1);
+  const n111 = hash3(ix + 1, iy + 1, iz + 1);
+
+  const nx00 = lerp(n000, n100, fx);
+  const nx10 = lerp(n010, n110, fx);
+  const nx01 = lerp(n001, n101, fx);
+  const nx11 = lerp(n011, n111, fx);
+
+  const nxy0 = lerp(nx00, nx10, fy);
+  const nxy1 = lerp(nx01, nx11, fy);
+
+  return lerp(nxy0, nxy1, fz);
+}
+
+export function fbm3D(x: number, y: number, z: number, octaves = 3): number {
+  let value = 0;
+  let amp = 0.5;
+  let freq = 1.0;
+  let norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    value += amp * (valueNoise3D(x * freq, y * freq, z * freq) * 2 - 1);
+    norm += amp;
+    freq *= 2.05;
+    amp *= 0.5;
+  }
+  return value / norm;
+}
+
+export function ridged3D(x: number, y: number, z: number, octaves = 3): number {
+  let value = 0;
+  let amp = 0.5;
+  let freq = 1.0;
+  let norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    const n =
+      1.0 - Math.abs(valueNoise3D(x * freq, y * freq, z * freq) * 2 - 1);
+    value += amp * n * n;
+    norm += amp;
+    freq *= 2.1;
+    amp *= 0.5;
+  }
+  return value / norm;
+}
+
+// --- FAST GEOMETRY MERGER (Non-indexed position + normal + optional vertex color!) ---
+
+function mergeBufferGeometries(
+  geos: THREE.BufferGeometry[],
+): THREE.BufferGeometry {
+  let totalVerts = 0;
+  let hasColors = false;
+  const nonIndexed = geos.map((g) => {
+    const ni = g.index ? g.toNonIndexed() : g;
+    if (!ni.attributes.normal) ni.computeVertexNormals();
+    if (ni.attributes.color) hasColors = true;
+    totalVerts += ni.attributes.position.count;
+    return ni;
+  });
+
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const colors = hasColors ? new Float32Array(totalVerts * 3) : null;
+
+  let offset = 0;
+  for (const g of nonIndexed) {
+    const p = g.attributes.position as THREE.BufferAttribute;
+    const n = g.attributes.normal as THREE.BufferAttribute;
+    positions.set(p.array as Float32Array, offset * 3);
+    normals.set(n.array as Float32Array, offset * 3);
+    if (colors) {
+      const c = g.attributes.color as THREE.BufferAttribute | undefined;
+      if (c) {
+        colors.set(c.array as Float32Array, offset * 3);
+      } else {
+        colors.fill(1, offset * 3, (offset + p.count) * 3);
+      }
+    }
+    offset += p.count;
+  }
+
+  for (const g of geos) g.dispose();
+  for (const g of nonIndexed) g.dispose();
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  if (colors) {
+    merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  }
+  return merged;
+}
+
+// --- FRACTAL SCULPTING HELPERS ---
+
+/** Creates a tapered branch segment from `start` to `end` */
+function createLimbSegment(
+  start: THREE.Vector3,
+  end: THREE.Vector3,
+  rBottom: number,
+  rTop: number,
+  radialSegs = 5,
+): THREE.BufferGeometry {
+  const dir = new THREE.Vector3().subVectors(end, start);
+  const len = dir.length();
+  const geo = new THREE.CylinderGeometry(
+    rTop,
+    rBottom,
+    len,
+    radialSegs,
+    1,
+    false,
+  );
+  geo.translate(0, len * 0.5, 0);
+
+  const quat = new THREE.Quaternion().setFromUnitVectors(
+    new THREE.Vector3(0, 1, 0),
+    dir.clone().normalize(),
+  );
+  const mat = new THREE.Matrix4().compose(
+    start,
+    quat,
+    new THREE.Vector3(1, 1, 1),
+  );
+  geo.applyMatrix4(mat);
+  return geo;
+}
+
+/** Creates an organic 3D fBM-displaced foliage cloud / needle cluster */
+function createFractalFoliageCluster(
+  center: THREE.Vector3,
+  radiusX: number,
+  radiusY: number,
+  radiusZ: number,
+  seed: number,
+  detail = 1,
+): THREE.BufferGeometry {
+  const geo = new THREE.IcosahedronGeometry(1.0, detail);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    const n = fbm3D(
+      vx * 1.65 + seed,
+      vy * 1.65 - seed * 0.7,
+      vz * 1.65 + seed * 0.4,
+      3,
+    );
+    const disp = 1.0 + n * 0.48;
+    // Slight organic droop on underside
+    const droop = vy < 0 ? vy * 0.12 : 0;
+    pos.setXYZ(
+      i,
+      vx * radiusX * disp + center.x,
+      (vy * radiusY + droop) * disp + center.y,
+      vz * radiusZ * disp + center.z,
+    );
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Craggy boulder sculpted with 3D ridged multifractal noise */
+export function createFractalBoulderGeometry(
+  radius = 0.85,
+  seed = 17,
+): THREE.BufferGeometry {
+  const geo = new THREE.IcosahedronGeometry(radius, 2);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    const r = ridged3D(vx * 1.4 + seed, vy * 1.4, vz * 1.4 - seed, 3);
+    const disp = 0.68 + r * 0.62;
+    pos.setXYZ(i, vx * disp * 1.15, vy * disp * 0.78, vz * disp);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Weathered megalithic standing stone sculpted with 3D fBM */
+export function createFractalStandingStoneGeometry(
+  height = 5.2,
+  seed = 31,
+): THREE.BufferGeometry {
+  const geo = new THREE.CylinderGeometry(0.45, 0.82, height, 10, 8);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    const n = fbm3D(vx * 1.1 + seed, vy * 0.45, vz * 1.1 - seed, 3);
+    const scale = 1.0 + n * 0.34;
+    pos.setXYZ(i, vx * scale, vy, vz * scale);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// --- RECURSIVE FRACTAL TREE GENERATORS ---
+
+export interface FractalTreeGeometries {
+  wood: THREE.BufferGeometry;
+  foliage: THREE.BufferGeometry;
+}
+
+/**
+ * Recursive 4-level gnarled canopy tree:
+ * Crooked trunk + flared roots + twisting recursive limbs + fBM foliage clouds
+ */
+export function createFractalCanopyTree(seed: number): FractalTreeGeometries {
+  const rng = createRng(seed);
+  const woodParts: THREE.BufferGeometry[] = [];
+  const foliageParts: THREE.BufferGeometry[] = [];
+
+  const growBranch = (
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    length: number,
+    radius: number,
+    depth: number,
+  ) => {
+    // Split each branch into 2 crooked sub-segments for wild organic bend
+    const mid = origin
+      .clone()
+      .addScaledVector(dir, length * 0.5)
+      .add(
+        new THREE.Vector3(
+          (rng() - 0.5) * length * 0.22,
+          (rng() - 0.4) * length * 0.1,
+          (rng() - 0.5) * length * 0.22,
+        ),
+      );
+    const end = origin
+      .clone()
+      .addScaledVector(dir, length)
+      .add(
+        new THREE.Vector3(
+          (rng() - 0.5) * length * 0.28,
+          (rng() - 0.35) * length * 0.14,
+          (rng() - 0.5) * length * 0.28,
+        ),
+      );
+
+    const rMid = radius * 0.82;
+    const rEnd = radius * 0.65;
+    const segs = depth >= 3 ? 6 : 5;
+    woodParts.push(createLimbSegment(origin, mid, radius, rMid, segs));
+    woodParts.push(createLimbSegment(mid, end, rMid, rEnd, segs));
+
+    if (depth <= 1) {
+      // Bloom organic fBM-displaced foliage cloud at limb tip
+      const fSize = 1.25 + rng() * 0.95;
+      foliageParts.push(
+        createFractalFoliageCluster(
+          end,
+          fSize * 1.25,
+          fSize * 0.78,
+          fSize * 1.2,
+          seed + rng() * 50,
+          1,
+        ),
+      );
+      return;
+    }
+
+    const childCount = depth === 4 ? 3 : 2 + (rng() < 0.45 ? 1 : 0);
+    const baseAzimuth = rng() * Math.PI * 2;
+    const goldenAngle = 2.39996;
+
+    for (let i = 0; i < childCount; i++) {
+      const az = baseAzimuth + i * goldenAngle + (rng() - 0.5) * 0.55;
+      const spread = 0.42 + rng() * 0.36;
+      const childDir = dir
+        .clone()
+        .add(
+          new THREE.Vector3(
+            Math.cos(az) * spread,
+            0.18 + rng() * 0.22,
+            Math.sin(az) * spread,
+          ),
+        )
+        .normalize();
+
+      const nextLen = length * (0.68 + rng() * 0.16);
+      growBranch(end, childDir, nextLen, rEnd, depth - 1);
+    }
+  };
+
+  // Flared fractal roots snaking outward at base
+  const rootCount = 4;
+  for (let r = 0; r < rootCount; r++) {
+    const a = (r / rootCount) * Math.PI * 2 + rng() * 0.6;
+    const start = new THREE.Vector3(
+      Math.cos(a) * 0.16,
+      0.75,
+      Math.sin(a) * 0.16,
+    );
+    const mid = new THREE.Vector3(Math.cos(a) * 0.75, 0.22, Math.sin(a) * 0.75);
+    const tip = new THREE.Vector3(
+      Math.cos(a + 0.25) * (1.3 + rng() * 0.5),
+      -0.18,
+      Math.sin(a + 0.25) * (1.3 + rng() * 0.5),
+    );
+    woodParts.push(createLimbSegment(start, mid, 0.22, 0.14, 5));
+    woodParts.push(createLimbSegment(mid, tip, 0.14, 0.05, 4));
+  }
+
+  // Main trunk upward with subtle wild lean
+  const trunkDir = new THREE.Vector3(
+    (rng() - 0.5) * 0.16,
+    1.0,
+    (rng() - 0.5) * 0.16,
+  ).normalize();
+  growBranch(
+    new THREE.Vector3(0, -0.1, 0),
+    trunkDir,
+    3.6 + rng() * 0.8,
+    0.36,
+    4,
+  );
+
+  return {
+    wood: mergeBufferGeometries(woodParts),
+    foliage: mergeBufferGeometries(foliageParts),
+  };
+}
+
+/**
+ * Wild fractal shaggy pine (zero cones!):
+ * Crooked trunk with spiraling, drooping recursive boughs & fBM needle clusters
+ */
+export function createFractalPineTree(seed: number): FractalTreeGeometries {
+  const rng = createRng(seed);
+  const woodParts: THREE.BufferGeometry[] = [];
+  const foliageParts: THREE.BufferGeometry[] = [];
+
+  const totalHeight = 10.5 + rng() * 2.4;
+  const trunkSteps = 6;
+  let curPos = new THREE.Vector3(0, -0.15, 0);
+  let curRadius = 0.34;
+
+  for (let s = 0; s < trunkSteps; s++) {
+    const t0 = s / trunkSteps;
+    const t1 = (s + 1) / trunkSteps;
+    const segLen = totalHeight / trunkSteps;
+    const nextPos = curPos
+      .clone()
+      .add(
+        new THREE.Vector3((rng() - 0.5) * 0.42, segLen, (rng() - 0.5) * 0.42),
+      );
+    const nextRadius = Math.max(0.04, 0.34 * (1 - t1 * 0.85));
+    woodParts.push(
+      createLimbSegment(curPos, nextPos, curRadius, nextRadius, 5),
+    );
+
+    // Spawn whorled drooping fractal boughs from height 22% upward
+    if (s >= 1) {
+      const boughCount = s < trunkSteps - 1 ? 3 + (rng() < 0.5 ? 1 : 0) : 2;
+      const tierReach = (1.15 - t0 * 0.72) * (2.6 + rng() * 0.7);
+      const baseAngle = s * 2.1 + rng() * 0.8;
+
+      for (let b = 0; b < boughCount; b++) {
+        const angle =
+          baseAngle + (b / boughCount) * Math.PI * 2 + (rng() - 0.5) * 0.4;
+        const bStart = curPos.clone().lerp(nextPos, 0.3 + rng() * 0.5);
+        // Gravity droop + wild upward curl at tip
+        const bMid = bStart
+          .clone()
+          .add(
+            new THREE.Vector3(
+              Math.cos(angle) * tierReach * 0.55,
+              -tierReach * (0.18 + rng() * 0.14),
+              Math.sin(angle) * tierReach * 0.55,
+            ),
+          );
+        const bEnd = bStart
+          .clone()
+          .add(
+            new THREE.Vector3(
+              Math.cos(angle + (rng() - 0.5) * 0.25) * tierReach,
+              -tierReach * (0.12 + rng() * 0.18),
+              Math.sin(angle + (rng() - 0.5) * 0.25) * tierReach,
+            ),
+          );
+
+        woodParts.push(
+          createLimbSegment(
+            bStart,
+            bMid,
+            nextRadius * 0.55,
+            nextRadius * 0.32,
+            4,
+          ),
+        );
+        woodParts.push(
+          createLimbSegment(bMid, bEnd, nextRadius * 0.32, 0.03, 4),
+        );
+
+        // Feathery fBM needle clusters along the drooping bough
+        const cSize = 0.75 + (1 - t0) * 0.65 + rng() * 0.35;
+        foliageParts.push(
+          createFractalFoliageCluster(
+            bMid.clone().add(new THREE.Vector3(0, 0.22, 0)),
+            cSize * 1.15,
+            cSize * 0.55,
+            cSize * 1.15,
+            seed + s * 19 + b * 7,
+            1,
+          ),
+        );
+        foliageParts.push(
+          createFractalFoliageCluster(
+            bEnd.clone().add(new THREE.Vector3(0, 0.15, 0)),
+            cSize * 0.95,
+            cSize * 0.48,
+            cSize * 0.95,
+            seed + s * 31 + b * 13,
+            1,
+          ),
+        );
+      }
+    }
+
+    curPos = nextPos;
+    curRadius = nextRadius;
+  }
+
+  // Wild crown tuft at top
+  foliageParts.push(
+    createFractalFoliageCluster(curPos, 0.95, 1.35, 0.95, seed + 99, 1),
+  );
+
+  return {
+    wood: mergeBufferGeometries(woodParts),
+    foliage: mergeBufferGeometries(foliageParts),
+  };
+}
+
+/** Bare recursive skeletal deadwood tree for eerie silhouettes in Hollow & Watchers' Grove */
+export function createFractalDeadwoodTree(seed: number): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+
+  const grow = (
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    len: number,
+    rad: number,
+    depth: number,
+  ) => {
+    const end = origin
+      .clone()
+      .addScaledVector(dir, len)
+      .add(
+        new THREE.Vector3(
+          (rng() - 0.5) * len * 0.35,
+          (rng() - 0.4) * len * 0.15,
+          (rng() - 0.5) * len * 0.35,
+        ),
+      );
+    parts.push(
+      createLimbSegment(origin, end, rad, rad * 0.64, depth >= 3 ? 5 : 4),
+    );
+    if (depth <= 1) return;
+
+    const branches = 2 + (rng() < 0.35 ? 1 : 0);
+    for (let i = 0; i < branches; i++) {
+      const az = rng() * Math.PI * 2;
+      const spread = 0.45 + rng() * 0.45;
+      const nextDir = dir
+        .clone()
+        .add(
+          new THREE.Vector3(
+            Math.cos(az) * spread,
+            0.1 + rng() * 0.25,
+            Math.sin(az) * spread,
+          ),
+        )
+        .normalize();
+      grow(end, nextDir, len * (0.68 + rng() * 0.15), rad * 0.64, depth - 1);
+    }
+  };
+
+  const trunkDir = new THREE.Vector3(
+    (rng() - 0.5) * 0.28,
+    1,
+    (rng() - 0.5) * 0.28,
+  ).normalize();
+  grow(new THREE.Vector3(0, -0.1, 0), trunkDir, 3.2 + rng() * 0.8, 0.3, 4);
+  return mergeBufferGeometries(parts);
+}
+
+// --- ORGANIC FOREST FLOOR ECOLOGY (Wild Grass, Mossy Boulders, Root Knees & Mossy Logs) ---
+
+/** Curved, tapering multi-blade wild grass & forest sedge tuft */
+export function createWildGrassTuftGeometry(seed = 41): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const positions: number[] = [];
+  const blades = 11;
+
+  for (let b = 0; b < blades; b++) {
+    const angle = (b / blades) * Math.PI * 2 + (rng() - 0.5) * 0.4;
+    const height = 0.55 + rng() * 0.72;
+    const arch = 0.25 + rng() * 0.48;
+    const baseW = 0.045 + rng() * 0.03;
+
+    const ox = (rng() - 0.5) * 0.24;
+    const oz = (rng() - 0.5) * 0.24;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const px = -sin;
+    const pz = cos;
+
+    // 3-segment curved parabolic blade tapering to a sharp tip
+    const segs = 3;
+    for (let s = 0; s < segs; s++) {
+      const t0 = s / segs;
+      const t1 = (s + 1) / segs;
+
+      const w0 = baseW * (1 - t0 * 0.9);
+      const w1 = baseW * (1 - t1 * 0.98);
+
+      const r0 = arch * t0 * t0;
+      const r1 = arch * t1 * t1;
+      const y0 = height * (t0 - 0.18 * t0 * t0);
+      const y1 = height * (t1 - 0.18 * t1 * t1);
+
+      const c0x = ox + cos * r0;
+      const c0z = oz + sin * r0;
+      const c1x = ox + cos * r1;
+      const c1z = oz + sin * r1;
+
+      const aL = [c0x - px * w0, y0, c0z - pz * w0];
+      const aR = [c0x + px * w0, y0, c0z + pz * w0];
+      const bL = [c1x - px * w1, y1, c1z - pz * w1];
+      const bR = [c1x + px * w1, y1, c1z + pz * w1];
+
+      positions.push(...aL, ...aR, ...bR);
+      if (s < segs - 1) {
+        positions.push(...aL, ...bR, ...bL);
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Moss-capped 3D ridged multifractal boulder with vertex colors (emerald moss top, dark wet slate bottom) */
+export function createMossyFractalBoulderGeometry(
+  radius = 0.85,
+  seed = 29,
+): THREE.BufferGeometry {
+  const geo = createFractalBoulderGeometry(radius, seed);
+  const pos = geo.attributes.position;
+  const norm = geo.attributes.normal;
+  const colors = new Float32Array(pos.count * 3);
+
+  const slateCol = new THREE.Color(0x3a4344);
+  const rockCol = new THREE.Color(0x646f6c);
+  const mossCol = new THREE.Color(0x3e7545);
+  const tmp = new THREE.Color();
+
+  for (let i = 0; i < pos.count; i++) {
+    const ny = norm.getY(i);
+    const vx = pos.getX(i);
+    const vz = pos.getZ(i);
+    const patch = 0.5 + 0.5 * fbm2D(vx * 2.2 + seed, vz * 2.2 - seed, 2);
+
+    // Upward-facing surfaces grow lush moss; undersides stay dark wet slate
+    const mossMask = THREE.MathUtils.smoothstep(
+      ny + (patch - 0.5) * 0.35,
+      0.25,
+      0.72,
+    );
+    tmp
+      .copy(slateCol)
+      .lerp(rockCol, THREE.MathUtils.clamp((ny + 0.5) * 0.8, 0, 1));
+    tmp.lerp(mossCol, mossMask * 0.88);
+
+    colors[i * 3] = tmp.r;
+    colors[i * 3 + 1] = tmp.g;
+    colors[i * 3 + 2] = tmp.b;
+  }
+
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
+
+/** Arching exposed tree root knee emerging from the trail banks */
+export function createRootKneeGeometry(seed = 67): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const p0 = new THREE.Vector3(-1.1, -0.15, 0);
+  const p1 = new THREE.Vector3(-0.35, 0.42 + rng() * 0.2, (rng() - 0.5) * 0.25);
+  const p2 = new THREE.Vector3(0.42, 0.32 + rng() * 0.15, (rng() - 0.5) * 0.25);
+  const p3 = new THREE.Vector3(1.15, -0.18, (rng() - 0.5) * 0.2);
+
+  parts.push(createLimbSegment(p0, p1, 0.22, 0.16, 5));
+  parts.push(createLimbSegment(p1, p2, 0.16, 0.12, 5));
+  parts.push(createLimbSegment(p2, p3, 0.12, 0.05, 4));
+  return mergeBufferGeometries(parts);
+}
+
+/** Decaying fallen log with subtle organic bend and shelf-fungi brackets */
+export function createMossyLogGeometry(seed = 83): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const p0 = new THREE.Vector3(-2.2, 0.12, 0);
+  const p1 = new THREE.Vector3(-0.5, 0.26, 0.18);
+  const p2 = new THREE.Vector3(1.1, 0.18, -0.12);
+  const p3 = new THREE.Vector3(2.3, 0.08, 0.08);
+
+  parts.push(createLimbSegment(p0, p1, 0.34, 0.29, 6));
+  parts.push(createLimbSegment(p1, p2, 0.29, 0.24, 6));
+  parts.push(createLimbSegment(p2, p3, 0.24, 0.18, 5));
+
+  // Small organic shelf-fungi brackets along the log side
+  for (let f = 0; f < 4; f++) {
+    const t = 0.2 + f * 0.2;
+    const fx = -1.6 + t * 3.2;
+    const shelf = new THREE.CylinderGeometry(0.18 + rng() * 0.1, 0.08, 0.06, 7);
+    shelf.scale(1.1, 1, 0.75);
+    shelf.translate(
+      fx,
+      0.22 + (rng() - 0.5) * 0.08,
+      0.24 * (f % 2 === 0 ? 1 : -1),
+    );
+    parts.push(shelf);
+  }
+
+  return mergeBufferGeometries(parts);
+}
+
+// --- 4 FRACTAL BOTANICAL GROUND FLORA ARCHETYPES (Zero Boxy Grass!) ---
+
+/** 1. Fractal Bracken Fern: arching curved stems with 12 paired tapering pinnate sub-leaflets */
+export function createFractalBrackenFernGeometry(
+  seed = 113,
+): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const positions: number[] = [];
+  const frondCount = 5;
+
+  for (let f = 0; f < frondCount; f++) {
+    const az = (f / frondCount) * Math.PI * 2 + (rng() - 0.5) * 0.4;
+    const len = 0.95 + rng() * 0.55;
+    const archH = 0.48 + rng() * 0.28;
+    const cos = Math.cos(az);
+    const sin = Math.sin(az);
+    const px = -sin;
+    const pz = cos;
+
+    // 6 pairs of tapered pinnate sub-leaflets along the arching central rachis
+    const pairs = 6;
+    for (let p = 0; p < pairs; p++) {
+      const t = 0.2 + (p / pairs) * 0.76;
+      const r = len * t;
+      const y = archH * Math.sin(t * Math.PI * 0.78);
+      const cx = cos * r;
+      const cz = sin * r;
+      // Leaflets widest near base/mid, tapering gracefully toward frond tip
+      const leafSpan = (1 - t * 0.72) * (0.28 + rng() * 0.08);
+      const leafW = 0.055 * (1 - t * 0.5);
+
+      for (const side of [-1, 1]) {
+        const tipX = cx + px * side * leafSpan + cos * 0.09;
+        const tipY = y - 0.06 * t;
+        const tipZ = cz + pz * side * leafSpan + sin * 0.09;
+        const b1x = cx - cos * leafW;
+        const b1z = cz - sin * leafW;
+        const b2x = cx + cos * leafW;
+        const b2z = cz + sin * leafW;
+        positions.push(b1x, y, b1z, b2x, y, b2z, tipX, tipY, tipZ);
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** 2. Sweeping Tall Wild Sedge & Meadow Grass (18 finely tapered parabolic blades, 0.35m-1.35m) */
+export function createSweepingSedgeGeometry(seed = 149): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const positions: number[] = [];
+  const blades = 18;
+
+  for (let b = 0; b < blades; b++) {
+    const angle = (b / blades) * Math.PI * 2 + (rng() - 0.5) * 0.45;
+    const height = 0.38 + rng() * 0.96;
+    const droop = 0.32 + rng() * 0.65;
+    const baseW = 0.032 + rng() * 0.022;
+
+    const ox = (rng() - 0.5) * 0.32;
+    const oz = (rng() - 0.5) * 0.32;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const px = -sin;
+    const pz = cos;
+
+    const segs = 4;
+    for (let s = 0; s < segs; s++) {
+      const t0 = s / segs;
+      const t1 = (s + 1) / segs;
+      const w0 = baseW * (1 - t0 * 0.88);
+      const w1 = baseW * (1 - t1 * 0.98);
+      const r0 = droop * t0 * t0;
+      const r1 = droop * t1 * t1;
+      const y0 = height * (t0 - 0.28 * t0 * t0);
+      const y1 = height * (t1 - 0.28 * t1 * t1);
+
+      const c0x = ox + cos * r0;
+      const c0z = oz + sin * r0;
+      const c1x = ox + cos * r1;
+      const c1z = oz + sin * r1;
+
+      const aL = [c0x - px * w0, y0, c0z - pz * w0];
+      const aR = [c0x + px * w0, y0, c0z + pz * w0];
+      const bL = [c1x - px * w1, y1, c1z - pz * w1];
+      const bR = [c1x + px * w1, y1, c1z + pz * w1];
+
+      positions.push(...aL, ...aR, ...bR);
+      if (s < segs - 1) positions.push(...aL, ...bR, ...bL);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** 3. Recursive Woodland Bramble Shrub (3-level woody twigs + tiny fBM leaf clusters) */
+export function createWoodlandBrambleGeometry(
+  seed = 173,
+): FractalTreeGeometries {
+  const rng = createRng(seed);
+  const woodParts: THREE.BufferGeometry[] = [];
+  const foliageParts: THREE.BufferGeometry[] = [];
+
+  const growTwig = (
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    len: number,
+    rad: number,
+    depth: number,
+  ) => {
+    const end = origin
+      .clone()
+      .addScaledVector(dir, len)
+      .add(
+        new THREE.Vector3((rng() - 0.5) * 0.22, -0.05, (rng() - 0.5) * 0.22),
+      );
+    woodParts.push(createLimbSegment(origin, end, rad, rad * 0.65, 4));
+
+    if (depth <= 1) {
+      foliageParts.push(
+        createFractalFoliageCluster(
+          end,
+          0.34,
+          0.22,
+          0.34,
+          seed + rng() * 40,
+          0,
+        ),
+      );
+      return;
+    }
+
+    const kids = 2;
+    for (let k = 0; k < kids; k++) {
+      const az = rng() * Math.PI * 2;
+      const childDir = dir
+        .clone()
+        .add(
+          new THREE.Vector3(
+            Math.cos(az) * 0.65,
+            0.15 + rng() * 0.2,
+            Math.sin(az) * 0.65,
+          ),
+        )
+        .normalize();
+      growTwig(end, childDir, len * 0.72, rad * 0.65, depth - 1);
+    }
+  };
+
+  for (let s = 0; s < 3; s++) {
+    const a = (s / 3) * Math.PI * 2 + rng() * 0.5;
+    const d = new THREE.Vector3(
+      Math.cos(a) * 0.5,
+      0.85,
+      Math.sin(a) * 0.5,
+    ).normalize();
+    growTwig(new THREE.Vector3(0, -0.04, 0), d, 0.55 + rng() * 0.2, 0.045, 3);
+  }
+
+  return {
+    wood: mergeBufferGeometries(woodParts),
+    foliage: mergeBufferGeometries(foliageParts),
+  };
+}
+
+/** 4. Broadleaf Forest Clump (Curved organic scalloped leaves radiating from mossy root mound) */
+export function createBroadleafClumpGeometry(seed = 197): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const positions: number[] = [];
+  const leaves = 9;
+
+  for (let l = 0; l < leaves; l++) {
+    const az = (l / leaves) * Math.PI * 2 + (rng() - 0.5) * 0.35;
+    const len = 0.48 + rng() * 0.35;
+    const maxW = 0.16 + rng() * 0.09;
+    const rise = 0.26 + rng() * 0.22;
+    const cos = Math.cos(az);
+    const sin = Math.sin(az);
+    const px = -sin;
+    const pz = cos;
+
+    // 4-point diamond-cupped arching leaf
+    const midR = len * 0.52;
+    const midX = cos * midR;
+    const midZ = sin * midR;
+    const midY = rise;
+
+    const tipX = cos * len;
+    const tipZ = sin * len;
+    const tipY = rise * 0.42;
+
+    const lX = midX - px * maxW;
+    const lZ = midZ - pz * maxW;
+    const rX = midX + px * maxW;
+    const rZ = midZ + pz * maxW;
+
+    positions.push(0, 0.02, 0, rX, midY, rZ, tipX, tipY, tipZ);
+    positions.push(0, 0.02, 0, tipX, tipY, tipZ, lX, midY, lZ);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Low flat mossy stepping stone embedded right into the trail */
+export function createSteppingStoneGeometry(seed = 223): THREE.BufferGeometry {
+  const geo = createFractalBoulderGeometry(0.55, seed);
+  geo.scale(1.2, 0.22, 1.0);
+  return geo;
+}
+
+// --- V10 BIOME FLORA, VINES, WEBS & EPHEMERAL ANOMALIES ---
+
+/** Buttressed Bald Cypress Tree with fluted swollen base & catenary curtains of Spanish moss */
+export function createCypressTreeWithMoss(seed = 311): {
+  wood: THREE.BufferGeometry;
+  foliage: THREE.BufferGeometry;
+  moss: THREE.BufferGeometry;
+} {
+  const rng = createRng(seed);
+  const woodParts: THREE.BufferGeometry[] = [];
+  const foliageParts: THREE.BufferGeometry[] = [];
+  const mossParts: THREE.BufferGeometry[] = [];
+
+  // Swollen fluted buttress base tapering up into slender swamp trunk
+  const baseGeo = new THREE.CylinderGeometry(0.32, 1.05, 3.6, 10, 4);
+  const bPos = baseGeo.attributes.position;
+  for (let i = 0; i < bPos.count; i++) {
+    const vx = bPos.getX(i);
+    const vy = bPos.getY(i) + 1.8;
+    const vz = bPos.getZ(i);
+    const ang = Math.atan2(vz, vx);
+    const flute = 1.0 + Math.sin(ang * 6.0 + seed) * 0.22 * (1 - vy / 3.6);
+    bPos.setXYZ(i, vx * flute, vy, vz * flute);
+  }
+  baseGeo.computeVertexNormals();
+  woodParts.push(baseGeo);
+
+  // Upper trunk & spreading horizontal swamp boughs
+  const topOrigin = new THREE.Vector3(0, 3.4, 0);
+  const crownTop = new THREE.Vector3(
+    (rng() - 0.5) * 0.6,
+    10.2,
+    (rng() - 0.5) * 0.6,
+  );
+  woodParts.push(createLimbSegment(topOrigin, crownTop, 0.34, 0.14, 6));
+
+  const boughCount = 6;
+  for (let b = 0; b < boughCount; b++) {
+    const az = (b / boughCount) * Math.PI * 2 + rng() * 0.4;
+    const startH = 5.4 + (b / boughCount) * 4.0;
+    const start = new THREE.Vector3(0, startH, 0);
+    const reach = 2.8 + rng() * 2.2;
+    const end = new THREE.Vector3(
+      Math.cos(az) * reach,
+      startH + 0.5 + rng() * 0.8,
+      Math.sin(az) * reach,
+    );
+    woodParts.push(createLimbSegment(start, end, 0.16, 0.05, 5));
+    foliageParts.push(
+      createFractalFoliageCluster(end, 1.55, 0.68, 1.55, seed + b * 17, 1),
+    );
+
+    // Long swaying catenary curtains of Spanish moss draping from each cypress bough!
+    const drapes = 3;
+    for (let d = 0; d < drapes; d++) {
+      const frac = 0.4 + d * 0.28;
+      const anchor = start.clone().lerp(end, frac);
+      const len = 1.9 + rng() * 2.4;
+      const strand = new THREE.ConeGeometry(0.14 + rng() * 0.08, len, 5);
+      strand.rotateX(Math.PI); // taper downward like dripping Spanish moss
+      strand.translate(anchor.x, anchor.y - len * 0.5, anchor.z);
+      mossParts.push(strand);
+    }
+  }
+
+  return {
+    wood: mergeBufferGeometries(woodParts),
+    foliage: mergeBufferGeometries(foliageParts),
+    moss: mergeBufferGeometries(mossParts),
+  };
+}
+
+/** Emerging Cypress Knee jutting out of dark bayou water */
+export function createCypressKneeGeometry(seed = 337): THREE.BufferGeometry {
+  const geo = new THREE.CylinderGeometry(0.06, 0.24, 1.15, 7, 4);
+  geo.translate(0, 0.52, 0);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    const n = fbm3D(vx * 2.5 + seed, vy * 1.8, vz * 2.5, 2);
+    pos.setXYZ(i, vx * (1 + n * 0.35), vy, vz * (1 + n * 0.35));
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Catenary Draped Canopy Vine: y = a * cosh(x / a) hanging between overhanging limbs */
+export function createCatenaryVineGeometry(
+  span = 5.5,
+  sag = 1.65,
+): THREE.BufferGeometry {
+  const pts: THREE.Vector3[] = [];
+  const steps = 10;
+  for (let i = 0; i <= steps; i++) {
+    const u = (i / steps) * 2 - 1; // -1..1
+    const x = u * (span * 0.5);
+    const y =
+      (Math.cosh(u * 1.4) - Math.cosh(1.4)) * (sag / (Math.cosh(1.4) - 1));
+    pts.push(new THREE.Vector3(x, y, Math.sin(u * 2.2) * 0.25));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts);
+  return new THREE.TubeGeometry(curve, 14, 0.04, 4, false);
+}
+
+/** Columnar Hexagonal Basalt Cliff Cluster (Obsidian Caldera) */
+export function createBasaltColumnClusterGeometry(
+  seed = 353,
+): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const cols = 7;
+  for (let i = 0; i < cols; i++) {
+    const a = (i / cols) * Math.PI * 2;
+    const r = i === 0 ? 0 : 0.72 + rng() * 0.35;
+    const h = 2.8 + rng() * 5.2;
+    const colGeo = new THREE.CylinderGeometry(0.46, 0.52, h, 6, 1);
+    colGeo.translate(Math.cos(a) * r, h * 0.5, Math.sin(a) * r);
+    parts.push(colGeo);
+  }
+  return mergeBufferGeometries(parts);
+}
+
+/** Sculptural Branching Saguaro Cactus (Starlit Dunes Desert) */
+export function createSaguaroGeometry(seed = 383): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const trunkH = 4.6 + rng() * 2.2;
+  const trunk = new THREE.CylinderGeometry(0.24, 0.3, trunkH, 8, 4);
+  trunk.translate(0, trunkH * 0.5, 0);
+  parts.push(trunk);
+
+  const armCount = 2 + (rng() < 0.4 ? 1 : 0);
+  for (let a = 0; a < armCount; a++) {
+    const az = a * 2.4 + rng() * 0.8;
+    const startY = 1.6 + a * 0.85 + rng() * 0.5;
+    const elbow = new THREE.Vector3(
+      Math.cos(az) * 0.95,
+      startY + 0.12,
+      Math.sin(az) * 0.95,
+    );
+    const tip = new THREE.Vector3(
+      Math.cos(az) * 1.05,
+      startY + 1.5 + rng() * 1.1,
+      Math.sin(az) * 1.05,
+    );
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, startY, 0),
+      elbow,
+      tip,
+    ]);
+    parts.push(new THREE.TubeGeometry(curve, 8, 0.19, 6, false));
+  }
+  return mergeBufferGeometries(parts);
+}
+
+/** Tapered Cattail Reeds along Bayou & Cove shorelines */
+export function createCattailReedGeometry(seed = 401): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 5; i++) {
+    const ox = (rng() - 0.5) * 0.45;
+    const oz = (rng() - 0.5) * 0.45;
+    const h = 1.2 + rng() * 0.9;
+    const stalk = new THREE.CylinderGeometry(0.015, 0.028, h, 4);
+    stalk.translate(ox, h * 0.5, oz);
+    parts.push(stalk);
+    if (i < 3) {
+      const head = new THREE.CylinderGeometry(0.048, 0.048, 0.24, 6);
+      head.translate(ox, h * 0.82, oz);
+      parts.push(head);
+    }
+  }
+  return mergeBufferGeometries(parts);
+}
+
+/** Floating Lily Pad with organic notch */
+export function createLilyPadGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.CircleGeometry(0.45, 14, 0.2, Math.PI * 1.88);
+  geo.rotateX(-Math.PI / 2);
+  return geo;
+}
+
+/** Dew-lit Logarithmic-Spiral Radial Orb-Weaver Spider Web (LineSegments) */
+export function createSpiderWebGeometry(radius = 1.1): THREE.BufferGeometry {
+  const pts: number[] = [];
+  const spokes = 10;
+  for (let s = 0; s < spokes; s++) {
+    const a = (s / spokes) * Math.PI * 2;
+    pts.push(0, 0, 0, Math.cos(a) * radius, Math.sin(a) * radius, 0);
+  }
+  // Logarithmic spiral r(theta) = a * exp(b * theta)
+  const spiralSteps = 44;
+  let prevX = 0;
+  let prevY = 0;
+  for (let i = 1; i <= spiralSteps; i++) {
+    const theta = (i / spiralSteps) * Math.PI * 8.0;
+    const r = 0.06 * Math.exp(0.115 * theta);
+    if (r > radius) break;
+    const nx = Math.cos(theta) * r;
+    const ny = Math.sin(theta) * r;
+    pts.push(prevX, prevY, 0, nx, ny, 0);
+    prevX = nx;
+    prevY = ny;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  return geo;
+}
+
+/** Ephemeral Unnatural Anomaly: Hovering Luminous Möbius Ribbon */
+export function createMobiusRibbonGeometry(
+  radius = 1.65,
+  width = 0.42,
+): THREE.BufferGeometry {
+  const uSegs = 48;
+  const vSegs = 6;
+  const positions: number[] = [];
+  const indices: number[] = [];
+
+  for (let iu = 0; iu <= uSegs; iu++) {
+    const u = (iu / uSegs) * Math.PI * 2;
+    for (let iv = 0; iv <= vSegs; iv++) {
+      const v = ((iv / vSegs) * 2 - 1) * width;
+      const halfU = u * 0.5;
+      const r = radius + v * Math.cos(halfU);
+      const x = r * Math.cos(u);
+      const y = v * Math.sin(halfU);
+      const z = r * Math.sin(u);
+      positions.push(x, y, z);
+    }
+  }
+
+  for (let iu = 0; iu < uSegs; iu++) {
+    for (let iv = 0; iv < vSegs; iv++) {
+      const a = iu * (vSegs + 1) + iv;
+      const b = (iu + 1) * (vSegs + 1) + iv;
+      const c = (iu + 1) * (vSegs + 1) + (iv + 1);
+      const d = iu * (vSegs + 1) + (iv + 1);
+      indices.push(a, b, d, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// --- V11 CANYON, CAVERN & MAP-ACCURATE DISTANT HORIZON GEOMETRIES ---
+
+/** Horizontally stratified Red-Rock Canyon sandstone monolith with vertical erosion gullies */
+export function createStratifiedCanyonWallGeometry(
+  seed = 443,
+): THREE.BufferGeometry {
+  const geo = new THREE.CylinderGeometry(2.6, 3.8, 12.5, 14, 14);
+  geo.translate(0, 5.8, 0);
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+
+  const cTerracotta = new THREE.Color(0xa64e32);
+  const cOchreBand = new THREE.Color(0xd27e4c);
+  const cDeepRed = new THREE.Color(0x6e2d20);
+  const tmp = new THREE.Color();
+
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    // Anisotropic strata: horizontal sedimentary ledges + vertical rain erosion flutings
+    const strata = Math.sin(vy * 2.1 + seed) * 0.14 + Math.sin(vy * 5.2) * 0.05;
+    const gully =
+      fbm3D(vx * 0.65 + seed, vy * 0.12, vz * 0.65 - seed, 3) * 0.34;
+    const scale = 1.0 + strata + gully;
+    pos.setXYZ(i, vx * scale, vy, vz * scale);
+
+    const band =
+      0.5 + 0.5 * Math.sin(vy * 1.9 + fbm2D(vx * 0.3, vz * 0.3, 2) * 1.4);
+    tmp.copy(cDeepRed).lerp(cTerracotta, band);
+    if (band > 0.72) tmp.lerp(cOchreBand, (band - 0.72) / 0.28);
+    colors[i * 3] = tmp.r;
+    colors[i * 3 + 1] = tmp.g;
+    colors[i * 3 + 2] = tmp.b;
+  }
+
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Organic vaulted limestone cave tunnel arch segment (encloses Echoing Cavern overhead) */
+export function createVaultedCaveArchGeometry(
+  seed = 467,
+): THREE.BufferGeometry {
+  // Half-cylinder arch spanning across the trail (radius ~7.2m, length ~6.5m)
+  const geo = new THREE.CylinderGeometry(
+    7.2,
+    7.2,
+    6.8,
+    18,
+    6,
+    true,
+    0,
+    Math.PI,
+  );
+  geo.rotateZ(Math.PI * 0.5);
+  geo.rotateY(Math.PI * 0.5);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    const n = fbm3D(vx * 0.35 + seed, vy * 0.35, vz * 0.35, 3);
+    const disp = 1.0 + n * 0.22;
+    pos.setXYZ(i, vx * disp, vy * disp, vz);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Tapered limestone stalactite / stalagmite formation */
+export function createStalactiteGeometry(seed = 487): THREE.BufferGeometry {
+  const geo = new THREE.ConeGeometry(0.32, 2.4, 7, 5);
+  geo.rotateX(Math.PI); // points downward from cave ceiling
+  geo.translate(0, -1.2, 0);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    const n = fbm3D(vx * 2.4 + seed, vy * 1.4, vz * 2.4, 2);
+    pos.setXYZ(i, vx * (1 + n * 0.32), vy, vz * (1 + n * 0.32));
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Glowing subterranean quartz / amethyst crystal cluster */
+export function createCrystalClusterGeometry(seed = 509): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  for (let c = 0; c < 5; c++) {
+    const h = 0.65 + rng() * 0.95;
+    const r = 0.08 + rng() * 0.08;
+    const shard = new THREE.CylinderGeometry(0.01, r, h, 5, 1);
+    shard.translate(0, h * 0.5, 0);
+    const rot = new THREE.Matrix4().makeRotationFromEuler(
+      new THREE.Euler(
+        (rng() - 0.5) * 0.7,
+        rng() * Math.PI * 2,
+        (rng() - 0.5) * 0.7,
+      ),
+    );
+    shard.applyMatrix4(rot);
+    parts.push(shard);
+  }
+  return mergeBufferGeometries(parts);
+}
+
+/**
+ * Procedural Map-Accurate Distant Horizon Ring (Radius ~185m):
+ * Angular silhouette matches the real 12-biome map — jagged ridged-multifractal alpine peaks
+ * toward Highland Peaks, flat-topped mesas toward Red-Rock Canyon, a volcanic cone toward
+ * Obsidian Caldera, gentle hills toward Rolling Downs, and flat empty ocean toward Moonlit Cove!
+ */
+export function createDistantHorizonRingGeometry(
+  radius = 188,
+): THREE.BufferGeometry {
+  const segs = 192;
+  const geo = new THREE.CylinderGeometry(radius, radius, 1.0, segs, 6, true);
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+
+  const cAlpine = new THREE.Color(0x52748e);
+  const cVolcano = new THREE.Color(0x5c261c);
+  const cCanyon = new THREE.Color(0x6e3a28);
+  const cHill = new THREE.Color(0x283e36);
+  const cBase = new THREE.Color(0x101820);
+  const tmp = new THREE.Color();
+
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i) + 0.5; // 0 = base, 1 = ridge crest
+    const vz = pos.getZ(i);
+
+    // Match the exact angular orientation of WAYPOINTS: a = atan2(x, z) in [0, 2PI)
+    let a = Math.atan2(vx, vz);
+    if (a < 0) a += Math.PI * 2;
+    const p = a / (Math.PI * 2); // 0..1 around the 12-biome loop!
+
+    // Compute biome-matched horizon peak height
+    const ridgeNoise = ridged3D(Math.cos(a) * 3.5, 0.5, Math.sin(a) * 3.5, 4);
+    const softNoise =
+      0.5 + 0.5 * fbm2D(Math.cos(a) * 2.2, Math.sin(a) * 2.2, 3);
+
+    // Angular Gaussian weights for distant landmarks
+    const angDist = (targetP: number) => {
+      const d = Math.abs(p - targetP);
+      return Math.min(d, 1 - d);
+    };
+
+    const wPeaks = Math.exp(-Math.pow(angDist(3.5 / 12) / 0.11, 2)); // Alpine Mountains
+    const wCanyon = Math.exp(-Math.pow(angDist(4.5 / 12) / 0.08, 2)); // Flat-topped Mesas
+    const wVolcano = Math.exp(-Math.pow(angDist(5.5 / 12) / 0.07, 2)); // Volcanic Cone
+    const wCove = Math.exp(-Math.pow(angDist(10.5 / 12) / 0.1, 2)); // Flat Open Ocean
+
+    let crestH = 12 + softNoise * 14;
+    // Jagged ridged-multifractal alpine peaks
+    crestH += wPeaks * (26 + ridgeNoise * 38);
+    // Flat-topped stratified mesas (clamped plateau)
+    crestH += wCanyon * Math.min(28, 18 + softNoise * 22);
+    // Iconic conical volcano peak
+    const cone = Math.max(0, 1 - angDist(5.5 / 12) / 0.055);
+    crestH += wVolcano * (16 + cone * 36);
+    // Drop to sea level toward Moonlit Cove so ocean horizon opens wide!
+    crestH *= 1 - wCove * 0.92;
+
+    const finalY = -12 + vy * (crestH + 12);
+    pos.setY(i, finalY);
+
+    tmp.copy(cHill);
+    tmp.lerp(cAlpine, wPeaks * 0.85);
+    tmp.lerp(cCanyon, wCanyon * 0.8);
+    tmp.lerp(cVolcano, wVolcano * 0.9);
+    tmp.lerp(cBase, 1 - vy * 0.85);
+
+    colors[i * 3] = tmp.r;
+    colors[i * 3 + 1] = tmp.g;
+    colors[i * 3 + 2] = tmp.b;
+  }
+
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * 13. CURVED EULER-BERNOULLI BAMBOO CULM CLUSTER (Bamboo Hollow)
+ * Cantilever deflection x(y) = delta*(y/L)^2.2 with flared internode swellings
+ * r(y) = r0 + a*exp(-((y mod dy)/w)^2), crisp dark node bands & feathery leaf sprays.
+ */
+export function createBambooClusterGeometry(seed = 601): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const palette = [
+    new THREE.Color(0x74d88c),
+    new THREE.Color(0xa6d872),
+    new THREE.Color(0x52a874),
+    new THREE.Color(0xb8a85c),
+  ];
+  const nodeCol = new THREE.Color(0x162418);
+  const leafCol = new THREE.Color(0x66c27c);
+
+  const colorize = (geo: THREE.BufferGeometry, col: THREE.Color) => {
+    const count = geo.attributes.position.count;
+    const arr = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      arr[i * 3] = col.r;
+      arr[i * 3 + 1] = col.g;
+      arr[i * 3 + 2] = col.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    return geo;
+  };
+
+  for (let s = 0; s < 4; s++) {
+    const ox = (rng() - 0.5) * 1.9;
+    const oz = (rng() - 0.5) * 1.9;
+    const totalH = 9.5 + rng() * 5.8;
+    const bowDir = rng() * Math.PI * 2;
+    const bowAmp = 0.65 + rng() * 1.35; // Euler-Bernoulli tip deflection delta
+    const caneColor = palette[(s + seed) % palette.length];
+
+    const stalk = new THREE.CylinderGeometry(0.15, 0.24, totalH, 8, 20, false);
+    stalk.translate(0, totalH * 0.5, 0);
+    const pos = stalk.attributes.position as THREE.BufferAttribute;
+    const cols = new Float32Array(pos.count * 3);
+    const tmp = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      const t = Math.max(0, y / totalH);
+      // Euler-Bernoulli cantilever bow: x(y) = delta * (y/L)^2.2
+      const bend = bowAmp * Math.pow(t, 2.2);
+      // Flared internode swelling every 1.1m
+      const distToNode = Math.abs((y % 1.1) - 0.55);
+      const isNode = distToNode > 0.43;
+      const nodeFlare =
+        1.0 + 0.18 * Math.exp(-Math.pow((0.55 - distToNode) / 0.09, 2));
+      pos.setXYZ(
+        i,
+        ox + x * nodeFlare + Math.cos(bowDir) * bend,
+        y,
+        oz + z * nodeFlare + Math.sin(bowDir) * bend,
+      );
+      tmp.copy(isNode ? nodeCol : caneColor).multiplyScalar(0.86 + t * 0.42);
+      cols[i * 3] = tmp.r;
+      cols[i * 3 + 1] = tmp.g;
+      cols[i * 3 + 2] = tmp.b;
+    }
+    stalk.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    stalk.computeVertexNormals();
+    parts.push(stalk);
+
+    // Branching feathery bamboo leaf sprays following the curved stalk
+    for (let lf = 0; lf < 5; lf++) {
+      const t = 0.44 + lf * 0.125;
+      const ly = totalH * t;
+      const bend = bowAmp * Math.pow(t, 2.2);
+      const la = bowDir + (lf - 2) * 0.9;
+      const leaf = new THREE.ConeGeometry(0.28, 1.9, 4);
+      leaf.scale(1.0, 1.0, 0.24);
+      leaf.rotateZ(1.12);
+      leaf.rotateY(la);
+      leaf.translate(
+        ox + Math.cos(bowDir) * bend + Math.cos(la) * 0.72,
+        ly,
+        oz + Math.sin(bowDir) * bend + Math.sin(la) * 0.72,
+      );
+      parts.push(colorize(leaf, leafCol));
+    }
+  }
+  return mergeBufferGeometries(parts);
+}
+
+/**
+ * 14. STRIATED FLUTED OLD-GROWTH REDWOOD + HIGH CROWN BOUGHS (Redwood Cathedral)
+ * Vertical cinnamon-russet bark ridges & deep charcoal furrows r(theta) = r0*(1 + eps*cos(m*theta))
+ * + sweeping high evergreen boughs so every massive trunk reads unmistakably in ASCII!
+ */
+export function createFlutedRedwoodGeometry(seed = 617): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const geo = new THREE.CylinderGeometry(0.72, 1.55, 22, 16, 12, false);
+  geo.translate(0, 11, 0);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const cols = new Float32Array(pos.count * 3);
+  const cRidge = new THREE.Color(0xc26e48); // bright warm cinnamon ridge
+  const cFurrow = new THREE.Color(0x2e1810); // deep dark bark furrow
+  const tmp = new THREE.Color();
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const theta = Math.atan2(z, x);
+    const r = Math.hypot(x, z);
+    const ridgeWave = Math.cos(9 * theta + seed);
+    const flute = 1.0 + 0.16 * ridgeWave * Math.max(0.25, 1 - y / 22);
+    const flare = y < 4.5 ? 1 + (1 - y / 4.5) * 0.52 : 1;
+    pos.setX(i, Math.cos(theta) * r * flute * flare);
+    pos.setZ(i, Math.sin(theta) * r * flute * flare);
+
+    const t = 0.5 + 0.5 * ridgeWave;
+    tmp.copy(cFurrow).lerp(cRidge, t);
+    cols[i * 3] = tmp.r;
+    cols[i * 3 + 1] = tmp.g;
+    cols[i * 3 + 2] = tmp.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  geo.computeVertexNormals();
+  parts.push(geo);
+
+  // High sweeping evergreen canopy boughs (y = 14..21m)
+  const cBough = new THREE.Color(0x3e7e4e);
+  for (let b = 0; b < 5; b++) {
+    const a = (b / 5) * Math.PI * 2 + seed;
+    const bough = new THREE.ConeGeometry(1.9, 5.2, 5);
+    bough.scale(1.0, 0.35, 0.7);
+    bough.rotateZ(1.35);
+    bough.rotateY(a);
+    bough.translate(Math.cos(a) * 2.4, 14.5 + b * 1.3, Math.sin(a) * 2.4);
+    const bc = new Float32Array(bough.attributes.position.count * 3);
+    for (let k = 0; k < bough.attributes.position.count; k++) {
+      bc[k * 3] = cBough.r;
+      bc[k * 3 + 1] = cBough.g;
+      bc[k * 3 + 2] = cBough.b;
+    }
+    bough.setAttribute('color', new THREE.BufferAttribute(bc, 3));
+    parts.push(bough);
+  }
+  return mergeBufferGeometries(parts);
+}
+
+/**
+ * 15. PARABOLIC WEEPING WILLOW CURTAIN TREE (Weeping Willow Marsh)
+ * Sweeping parabolic boughs & curved hanging ribbon fronds z(s) = -k * s^2 (no stiff cones!).
+ */
+export function createWeepingWillowGeometry(seed = 631): {
+  wood: THREE.BufferGeometry;
+  foliage: THREE.BufferGeometry;
+} {
+  const rng = createRng(seed);
+  const woodParts: THREE.BufferGeometry[] = [];
+  const folParts: THREE.BufferGeometry[] = [];
+
+  const trunk = new THREE.CylinderGeometry(0.28, 0.62, 4.4, 8, 5);
+  trunk.translate(0, 2.2, 0);
+  woodParts.push(trunk);
+
+  for (let b = 0; b < 9; b++) {
+    const a = (b / 9) * Math.PI * 2 + rng() * 0.35;
+    const reach = 2.8 + rng() * 1.5;
+    const archCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 3.8, 0),
+      new THREE.Vector3(
+        Math.cos(a) * reach * 0.55,
+        5.4 + rng() * 0.8,
+        Math.sin(a) * reach * 0.55,
+      ),
+      new THREE.Vector3(Math.cos(a) * reach, 3.5, Math.sin(a) * reach),
+    ]);
+    woodParts.push(new THREE.TubeGeometry(archCurve, 6, 0.11, 5, false));
+
+    // Parabolic hanging ribbon strands sweeping gently outward & down
+    for (let d = 0; d < 3; d++) {
+      const dr = reach * (0.62 + d * 0.2);
+      const da = a + (d - 1) * 0.24;
+      const drapeH = 3.6 + rng() * 1.6;
+      const strandCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(
+          Math.cos(da) * dr * 0.85,
+          4.2,
+          Math.sin(da) * dr * 0.85,
+        ),
+        new THREE.Vector3(
+          Math.cos(da) * (dr + 0.32),
+          4.2 - drapeH * 0.48,
+          Math.sin(da) * (dr + 0.32),
+        ),
+        new THREE.Vector3(
+          Math.cos(da) * (dr + 0.12),
+          4.2 - drapeH,
+          Math.sin(da) * (dr + 0.12),
+        ),
+      ]);
+      folParts.push(new THREE.TubeGeometry(strandCurve, 6, 0.12, 4, false));
+    }
+  }
+  return {
+    wood: mergeBufferGeometries(woodParts),
+    foliage: mergeBufferGeometries(folParts),
+  };
+}
+
+/**
+ * 16. PARAMETRIC FLUTED-GILL GIANT FUNGI WITH GRAY-SCOTT REACTION-DIFFUSION SPOTS (Mushroom Grotto)
+ * Curved organic stipe + pleated bell cap + procedural reaction-diffusion bioluminescent spots!
+ */
+export function createGiantFungiGeometry(seed = 647): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const leanX = (rng() - 0.5) * 0.55;
+  const leanZ = (rng() - 0.5) * 0.55;
+  const stemCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(leanX * 0.6, 1.4, leanZ * 0.6),
+    new THREE.Vector3(leanX, 2.7, leanZ),
+  ]);
+  const stem = new THREE.TubeGeometry(stemCurve, 8, 0.22, 8, false);
+  const stemCols = new Float32Array(stem.attributes.position.count * 3);
+  for (let i = 0; i < stem.attributes.position.count; i++) {
+    stemCols[i * 3] = 0.72;
+    stemCols[i * 3 + 1] = 0.82;
+    stemCols[i * 3 + 2] = 0.78;
+  }
+  stem.setAttribute('color', new THREE.BufferAttribute(stemCols, 3));
+
+  const cap = new THREE.SphereGeometry(
+    1.65,
+    20,
+    12,
+    0,
+    Math.PI * 2,
+    0,
+    Math.PI * 0.55,
+  );
+  cap.scale(1.0, 0.56, 1.0);
+  cap.translate(leanX, 2.68, leanZ);
+
+  const pos = cap.attributes.position as THREE.BufferAttribute;
+  const capCols = new Float32Array(pos.count * 3);
+  const cBase = new THREE.Color(seed % 2 === 0 ? 0x26b8c4 : 0xa848b8);
+  const cSpot = new THREE.Color(seed % 2 === 0 ? 0xb8fff4 : 0xffb8f0);
+  const tmp = new THREE.Color();
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i) - leanX;
+    const y = pos.getY(i);
+    const z = pos.getZ(i) - leanZ;
+    const theta = Math.atan2(z, x);
+    const rad = Math.hypot(x, z);
+    // Sinusoidal fluted mushroom margin & gill ripples
+    const flute =
+      Math.sin(theta * 9 + seed) * 0.12 + Math.sin(theta * 18) * 0.04;
+    pos.setY(i, y + flute * rad * 0.42);
+
+    // Procedural Gray-Scott-like Turing spot field on the cap
+    const turing =
+      Math.sin(x * 3.8 + seed) * Math.cos(z * 3.8 - seed) +
+      0.5 * fbm2D(x * 2.6 + seed, z * 2.6, 2);
+    const isSpot = turing > 0.42 ? 1.0 : 0.0;
+    tmp.copy(cBase).lerp(cSpot, isSpot * 0.88);
+    capCols[i * 3] = tmp.r;
+    capCols[i * 3 + 1] = tmp.g;
+    capCols[i * 3 + 2] = tmp.b;
+  }
+  cap.setAttribute('color', new THREE.BufferAttribute(capCols, 3));
+  cap.computeVertexNormals();
+  return mergeBufferGeometries([stem, cap]);
+}
+
+/**
+ * 17. SEMICIRCULAR VOUSSOIR STONE RUINS ARCHWAY (Sunken Ruins)
+ * Eroded fluted column drums + true curved semicircular stone voussoirs (with weathered gaps!) + moss gradient.
+ */
+export function createRuinsArchGeometry(seed = 661): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const cMoss = new THREE.Color(0x3a644a);
+  const cStone = new THREE.Color(0x98a8a2);
+  const tmp = new THREE.Color();
+
+  const paintMoss = (geo: THREE.BufferGeometry) => {
+    const p = geo.attributes.position as THREE.BufferAttribute;
+    const cols = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i);
+      const t = Math.max(0, Math.min(1, y / 5.4));
+      tmp.copy(cMoss).lerp(cStone, t * 0.78 + 0.12);
+      cols[i * 3] = tmp.r;
+      cols[i * 3 + 1] = tmp.g;
+      cols[i * 3 + 2] = tmp.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    return geo;
+  };
+
+  for (const side of [-1, 1]) {
+    const col = new THREE.CylinderGeometry(0.34, 0.44, 3.6, 10, 6);
+    col.translate(side * 2.0, 1.8, 0);
+    parts.push(paintMoss(col));
+  }
+
+  // Semicircular arch of eroded stone voussoir blocks (occasionally missing 1 keystone for ancient ruin feel!)
+  const archR = 2.0;
+  const numBlocks = 9;
+  const skipIdx = seed % 3 === 0 ? 4 : -1;
+  for (let k = 0; k < numBlocks; k++) {
+    if (k === skipIdx) continue;
+    const ang = (k / (numBlocks - 1)) * Math.PI;
+    const blk = new THREE.BoxGeometry(0.68, 0.54, 0.82, 3, 2, 2);
+    const bp = blk.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < bp.count; i++) {
+      const n = fbm2D(bp.getX(i) * 2.2 + k + seed, bp.getY(i) * 2.2, 2) * 0.08;
+      bp.setXYZ(i, bp.getX(i) + n, bp.getY(i) + n, bp.getZ(i) + n);
+    }
+    blk.rotateZ(ang - Math.PI * 0.5);
+    blk.translate(
+      Math.cos(ang) * archR,
+      3.6 + Math.sin(ang) * archR,
+      (rng() - 0.5) * 0.08,
+    );
+    blk.computeVertexNormals();
+    parts.push(paintMoss(blk));
+  }
+  return mergeBufferGeometries(parts);
+}
+
+/**
+ * 18. WAVE-CUT COASTAL NOTCH SEA STACK (Tidal Sea Stacks)
+ * Narrow surf-eroded sea-level undercut expanding into a stratified overhanging cliff pillar!
+ */
+export function createSeaStackGeometry(seed = 677): THREE.BufferGeometry {
+  const geo = new THREE.CylinderGeometry(1.7, 3.2, 14.5, 12, 12, false);
+  geo.translate(0, 6.8, 0);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const cols = new Float32Array(pos.count * 3);
+  const cWet = new THREE.Color(0x22303c);
+  const cFoam = new THREE.Color(0x7ca2b8);
+  const cRock = new THREE.Color(0x4c5a68);
+  const tmp = new THREE.Color();
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    // Wave-cut surf notch around y = 2.0..4.5m!
+    const notch = 1.0 - 0.34 * Math.exp(-Math.pow((y - 3.0) / 1.4, 2));
+    const strata =
+      1.0 +
+      Math.sin(y * 1.8 + seed) * 0.1 +
+      fbm2D(x * 0.35 + seed, y * 0.28 + z * 0.35, 3) * 0.34;
+    pos.setX(i, x * notch * strata);
+    pos.setZ(i, z * notch * strata);
+
+    if (y < 2.2) tmp.copy(cWet);
+    else if (y < 3.4) tmp.copy(cFoam);
+    else tmp.copy(cRock).multiplyScalar(0.85 + Math.sin(y * 1.6) * 0.15);
+    cols[i * 3] = tmp.r;
+    cols[i * 3 + 1] = tmp.g;
+    cols[i * 3 + 2] = tmp.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * 18b. RIDGED-MULTIFRACTAL ALPINE SPIRE ISLAND (Cloud-Sea Overlook)
+ * Replaces raw ConeGeometry with jagged ridged-multifractal snow-capped mountain peaks!
+ */
+export function createAlpineSpireIslandGeometry(
+  seed = 761,
+): THREE.BufferGeometry {
+  const geo = new THREE.ConeGeometry(9.5, 21, 14, 10);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const cols = new Float32Array(pos.count * 3);
+  const cRock = new THREE.Color(0x2a3848);
+  const cSnow = new THREE.Color(0xdcecf8);
+  const tmp = new THREE.Color();
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i); // -10.5 .. +10.5
+    const z = pos.getZ(i);
+    const ridge = ridged3D(x * 0.18 + seed, y * 0.14, z * 0.18 - seed, 3);
+    const s = 0.72 + ridge * 0.68;
+    pos.setXYZ(i, x * s, y + (ridge - 0.5) * 2.2, z * s);
+
+    const snowLine = (y + 10.5) / 21.0 + (ridge - 0.5) * 0.25;
+    tmp
+      .copy(cRock)
+      .lerp(cSnow, Math.max(0, Math.min(1, (snowLine - 0.42) * 2.4)));
+    cols[i * 3] = tmp.r;
+    cols[i * 3 + 1] = tmp.g;
+    cols[i * 3 + 2] = tmp.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * 18c. SCULPTED CLOAKED WATCHER SILHOUETTE (The Watchers' Grove)
+ * Replaces raw Cylinder+Sphere with a tall, organic draped Lathe cloak with fBM mantle folds!
+ */
+export function createWatcherCloakGeometry(): THREE.BufferGeometry {
+  const pts: THREE.Vector2[] = [
+    new THREE.Vector2(0.55, 0.0),
+    new THREE.Vector2(0.46, 1.4),
+    new THREE.Vector2(0.38, 2.9),
+    new THREE.Vector2(0.44, 3.85), // cloaked shoulders
+    new THREE.Vector2(0.26, 4.35), // hood neck
+    new THREE.Vector2(0.32, 4.72), // hood brow
+    new THREE.Vector2(0.18, 5.02),
+    new THREE.Vector2(0.02, 5.15),
+  ];
+  const geo = new THREE.LatheGeometry(pts, 12);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const fold = 1.0 + Math.sin(Math.atan2(z, x) * 5 + y * 0.6) * 0.09;
+    pos.setXYZ(i, x * fold, y, z * fold);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** 19. POISSON-DISC WILDFLOWER / LAVENDER HEATHER TUFT (Rolling Downs & Lavender Moor) */
+export function createWildflowerTuftGeometry(seed = 709): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + rng() * 0.4;
+    const r = 0.15 + rng() * 0.35;
+    const h = 0.45 + rng() * 0.45;
+    const stem = new THREE.CylinderGeometry(0.015, 0.025, h, 4);
+    stem.translate(Math.cos(a) * r, h * 0.5, Math.sin(a) * r);
+    const bloom = new THREE.SphereGeometry(0.11 + rng() * 0.06, 6, 5);
+    bloom.translate(Math.cos(a) * r, h, Math.sin(a) * r);
+    parts.push(stem, bloom);
+  }
+  return mergeBufferGeometries(parts);
+}
+
+/** 20. DESERT AGAVE / YUCCA ROSETTE (Red-Rock Canyon & Starlit Dunes) */
+export function createDesertAgaveGeometry(seed = 727): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2 + rng() * 0.2;
+    const blade = new THREE.ConeGeometry(0.14, 1.15 + rng() * 0.4, 4);
+    blade.scale(1.0, 1.0, 0.3);
+    blade.rotateZ(0.55 + (i % 3) * 0.25);
+    blade.rotateY(a);
+    blade.translate(Math.cos(a) * 0.25, 0.42, Math.sin(a) * 0.25);
+    parts.push(blade);
+  }
+  return mergeBufferGeometries(parts);
+}
+
+/** 21. L-SYSTEM BRANCHING STAGHORN CORAL (Bioluminescent Coral Lagoon) */
+export function createStaghornCoralGeometry(seed = 743): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const grow = (
+    base: THREE.Vector3,
+    dir: THREE.Vector3,
+    len: number,
+    rad: number,
+    depth: number,
+  ) => {
+    const tip = base.clone().addScaledVector(dir, len);
+    const curve = new THREE.CatmullRomCurve3([
+      base,
+      base.clone().lerp(tip, 0.5),
+      tip,
+    ]);
+    parts.push(new THREE.TubeGeometry(curve, 4, rad, 5, false));
+    if (depth <= 0) return;
+    for (let k = 0; k < 2; k++) {
+      const nd = dir
+        .clone()
+        .add(
+          new THREE.Vector3(
+            (rng() - 0.5) * 0.85,
+            0.35 + rng() * 0.3,
+            (rng() - 0.5) * 0.85,
+          ),
+        )
+        .normalize();
+      grow(tip, nd, len * 0.72, rad * 0.74, depth - 1);
+    }
+  };
+  grow(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0), 0.78, 0.095, 2);
+  return mergeBufferGeometries(parts);
+}
+
+/**
+ * 22. RECURSIVE LICHTENBERG / DLA MYCELIUM & FROST VEIN NETWORK
+ * Golden-angle branching filaments (r_n = r_0 * 0.68^n) with vertex radial distance attribute
+ * for traveling bioluminescent pulse waves along forest floors & cavern walls.
+ */
+export function createLichtenbergVeinGeometry(
+  seed = 907,
+  radius = 4.2,
+): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const positions: number[] = [];
+  const dists: number[] = [];
+
+  const grow = (
+    x: number,
+    z: number,
+    angle: number,
+    len: number,
+    distFromRoot: number,
+    depth: number,
+  ) => {
+    const nx = x + Math.cos(angle) * len;
+    const nz = z + Math.sin(angle) * len;
+    const y0 = 0.04 + Math.sin(distFromRoot * 1.4) * 0.03;
+    const y1 = 0.04 + Math.sin((distFromRoot + len) * 1.4) * 0.03;
+
+    positions.push(x, y0, z, nx, y1, nz);
+    dists.push(distFromRoot, distFromRoot + len);
+
+    if (depth <= 0) return;
+    const branches = depth >= 3 ? 2 : rng() < 0.78 ? 2 : 1;
+    const goldenSpread = 0.52 + rng() * 0.28;
+    for (let b = 0; b < branches; b++) {
+      const sign = b === 0 ? -1 : 1;
+      const nextAngle = angle + sign * goldenSpread * (0.65 + rng() * 0.5);
+      grow(nx, nz, nextAngle, len * 0.68, distFromRoot + len, depth - 1);
+    }
+  };
+
+  // 5 radial primary roots emanating from a mycelium/frost node
+  for (let r = 0; r < 5; r++) {
+    const baseAngle = (r / 5) * Math.PI * 2 + (rng() - 0.5) * 0.35;
+    grow(0, 0, baseAngle, radius * 0.34, 0, 4);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('aDist', new THREE.Float32BufferAttribute(dists, 1));
+  return geo;
+}
