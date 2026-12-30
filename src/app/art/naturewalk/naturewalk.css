@@ -62,16 +62,10 @@
   pointer-events: none;
 }
 
-.nw-entry-nav {
+.nw-entry-exit {
   position: fixed;
   top: calc(14px + env(safe-area-inset-top, 0px));
   right: calc(16px + env(safe-area-inset-right, 0px));
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.nw-entry-exit {
   padding: 8px 10px;
   border: 0;
   background: transparent;

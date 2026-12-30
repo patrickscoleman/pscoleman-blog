@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { charToAtlasIndex } from './words';
 
-export type HudHoverTarget = 'map' | 'sound' | 'full' | 'exit' | null;
+export type HudHoverTarget = 'map' | 'sound' | 'full' | 'info' | 'exit' | null;
 
 export interface HudRenderInput {
   isPlaying: boolean;
@@ -146,6 +146,7 @@ export class HudGrid {
     mapLabel: string;
     soundLabel: string;
     fullLabel: string;
+    infoLabel: string;
     exitLabel: string;
   } {
     if (compact) {
@@ -153,6 +154,7 @@ export class HudGrid {
         mapLabel: mapOpen ? '[X]' : '[MAP]',
         soundLabel: soundEnabled ? (soundActive ? '[♪]' : '[♪]') : '[♪x]',
         fullLabel: zenFullscreen ? '[-]' : '[+]',
+        infoLabel: '[i]',
         exitLabel: '[ART]',
       };
     }
@@ -166,6 +168,7 @@ export class HudGrid {
       mapLabel,
       soundLabel,
       fullLabel: zenFullscreen ? '[ EXIT FULL ]' : '[ FULL ]',
+      infoLabel: '[ INFO ]',
       exitLabel: '[ ART ]',
     };
   }
@@ -200,9 +203,9 @@ export class HudGrid {
 
     const topRow = Math.max(1, Math.min(8, 1 + input.topRowOffset));
     const marginX = input.compact ? 1 : 2;
-    const gap = 2;
+    const gap = input.compact ? 1 : 2;
 
-    const { mapLabel, soundLabel, fullLabel, exitLabel } =
+    const { mapLabel, soundLabel, fullLabel, infoLabel, exitLabel } =
       HudGrid.getButtonLabels(
         input.mapOpen,
         input.soundEnabled,
@@ -240,7 +243,8 @@ export class HudGrid {
     }
 
     const exitCol = Math.max(2, this.width - marginX - exitLabel.length);
-    const fullCol = Math.max(2, exitCol - gap - fullLabel.length);
+    const infoCol = Math.max(2, exitCol - gap - infoLabel.length);
+    const fullCol = Math.max(2, infoCol - gap - fullLabel.length);
     const soundCol = Math.max(2, fullCol - gap - soundLabel.length);
     const mapCol = Math.max(2, soundCol - gap - mapLabel.length);
 
@@ -267,6 +271,14 @@ export class HudGrid {
       input.hoverTarget === 'full' ? ROLE_HOVER : ROLE_BUTTON,
       this.width - 1,
       input.hoverTarget === 'full' ? 255 : 230,
+    );
+    this.writeText(
+      infoCol,
+      topRow,
+      infoLabel,
+      input.hoverTarget === 'info' ? ROLE_HOVER : ROLE_BUTTON,
+      this.width - 1,
+      input.hoverTarget === 'info' ? 255 : 230,
     );
     this.writeText(
       exitCol,
