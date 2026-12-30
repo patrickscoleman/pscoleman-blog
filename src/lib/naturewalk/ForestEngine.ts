@@ -940,7 +940,7 @@ export class ForestEngine {
     this.activeFormula = nextFormulas[0] ?? '';
     this.secondaryFormula = secondaryFormula;
 
-    // Radiative Beer-Lambert fog bank & blizzard visibility contraction (capped so scenes stay readable!)
+    // Radiative Beer-Lambert fog bank, blizzard & Bagnold sandstorm visibility contraction (capped!)
     if (transientWeather.mistSurge > 0.01) {
       this.world.fog.density +=
         transientWeather.mistSurge * 0.006 * biomeFogScale;
@@ -948,6 +948,9 @@ export class ForestEngine {
     if (transientWeather.fogLevel > 0.01) {
       this.world.fog.density +=
         transientWeather.fogLevel * 0.012 * biomeFogScale;
+    }
+    if (transientWeather.sandstormLevel > 0.01) {
+      this.world.fog.density += transientWeather.sandstormLevel * 0.014;
     }
     if (transientWeather.blizzardLevel > 0.01) {
       this.world.fog.density += transientWeather.blizzardLevel * 0.018;
@@ -957,11 +960,30 @@ export class ForestEngine {
       this.world.fog.density,
     );
 
+    const rainPermitted =
+      zone.id !== 'dunes' &&
+      zone.id !== 'canyon' &&
+      zone.id !== 'saltflats' &&
+      zone.id !== 'caldera' &&
+      zone.id !== 'peaks' &&
+      zone.id !== 'cloudsea' &&
+      zone.id !== 'glacier' &&
+      zone.id !== 'cavern';
+    const effectiveRain = rainPermitted
+      ? Math.max(transientWeather.rainLevel, this.currentRain * 0.35)
+      : 0;
+
     this.audio.setWeatherLevels(
-      Math.max(transientWeather.rainLevel, this.currentRain * 0.35),
+      effectiveRain,
       transientWeather.snowLevel,
-      transientWeather.blizzardLevel,
-      transientWeather.fogLevel,
+      Math.max(
+        transientWeather.blizzardLevel,
+        transientWeather.sandstormLevel * 0.8,
+      ),
+      Math.max(
+        transientWeather.fogLevel,
+        transientWeather.sandstormLevel * 0.5,
+      ),
       transientWeather.gustFactor,
     );
 
@@ -1261,10 +1283,7 @@ export class ForestEngine {
     u.uTension.value = effectiveUnease * (0.5 + edgeFactor * 0.6);
     u.uBeatPulse.value = audioMetrics.beatPulse;
     u.uBreathWave.value = audioMetrics.breathWave;
-    u.uRainIntensity.value = Math.max(
-      this.currentRain * 0.35,
-      transientWeather.rainLevel,
-    );
+    u.uRainIntensity.value = effectiveRain;
     u.uPollenIntensity.value = Math.max(
       this.currentPollen * 0.4,
       transientWeather.pollenLevel,

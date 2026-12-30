@@ -999,24 +999,31 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   scene.add(canyonWallMesh);
 
   // --- NEW BIOME SIGNATURE LANDMARKS (Instanced for 60 FPS!) ---
-  // Shared GPU Vertex-Shader Traveling Wind Wave uniforms (0.0ms CPU cost!)
+  // Shared GPU Vertex-Shader Traveling Wind Wave + Canopy Snow Deposition uniforms (0.0ms CPU cost!)
   const gpuWindUniforms = {
     uWindTime: { value: 0 },
     uWindX: { value: 0.6 },
     uWindZ: { value: 0.2 },
+    uSnowAccum: { value: 0.0 },
   };
-  const applyGpuWind = (mat: THREE.MeshStandardMaterial, swayScale = 0.045) => {
+  const applyGpuWind = (
+    mat: THREE.MeshStandardMaterial,
+    swayScale = 0.045,
+    enableSnowCap = false,
+  ) => {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWindTime = gpuWindUniforms.uWindTime;
       shader.uniforms.uWindX = gpuWindUniforms.uWindX;
       shader.uniforms.uWindZ = gpuWindUniforms.uWindZ;
+      shader.uniforms.uSnowAccum = gpuWindUniforms.uSnowAccum;
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
           `#include <common>
            uniform float uWindTime;
            uniform float uWindX;
-           uniform float uWindZ;`,
+           uniform float uWindZ;
+           ${enableSnowCap ? 'varying float vSnowWorldY;\nvarying vec3 vSnowWorldNorm;' : ''}`,
         )
         .replace(
           '#include <begin_vertex>',
@@ -1024,8 +1031,38 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
            float hWeight = pow(max(0.0, position.y), 1.35) * ${swayScale.toFixed(4)};
            float wPhase = sin(position.x * 0.35 + position.z * 0.25 - uWindTime * 2.1);
            transformed.x += uWindX * hWeight * (0.6 + 0.4 * wPhase);
-           transformed.z += uWindZ * hWeight * (0.6 + 0.4 * wPhase);`,
+           transformed.z += uWindZ * hWeight * (0.6 + 0.4 * wPhase);
+           ${
+             enableSnowCap
+               ? `vec4 swPos = vec4(transformed, 1.0);
+                  vec3 swNorm = objectNormal;
+                  #ifdef USE_INSTANCING
+                    swPos = instanceMatrix * swPos;
+                    swNorm = mat3(instanceMatrix) * swNorm;
+                  #endif
+                  vSnowWorldY = (modelMatrix * swPos).y;
+                  vSnowWorldNorm = normalize(mat3(modelMatrix) * swNorm);`
+               : ''
+           }`,
         );
+      if (enableSnowCap) {
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+             uniform float uSnowAccum;
+             varying float vSnowWorldY;
+             varying vec3 vSnowWorldNorm;`,
+          )
+          .replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+             float alpineFrost = smoothstep(9.5, 14.8, vSnowWorldY);
+             float upwardFace = smoothstep(0.32, 0.78, normalize(vSnowWorldNorm).y);
+             float snowCover = upwardFace * clamp(uSnowAccum + alpineFrost, 0.0, 1.0);
+             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.91, 0.96), snowCover * 0.88);`,
+          );
+      }
     };
   };
 
@@ -1737,7 +1774,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   const foliageMat = track(
     new THREE.MeshStandardMaterial({ color: 0x52946e, roughness: 0.85 }),
   );
-  applyGpuWind(foliageMat, 0.018);
+  applyGpuWind(foliageMat, 0.018, true);
   const spanishMossMat = track(
     new THREE.MeshStandardMaterial({ color: 0x7c9e82, roughness: 0.95 }),
   );
@@ -3020,6 +3057,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
       windStrength,
       onThunder,
     });
+    gpuWindUniforms.uSnowAccum.value = weatherTelemetry.snowAccum;
 
     // Distance-culled biome shader updates (> 80m away = zero wasted GPU/CPU work!)
     const nearCaldera =
