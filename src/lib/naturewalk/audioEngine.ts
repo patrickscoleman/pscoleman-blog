@@ -139,7 +139,10 @@ export class ForestAudioEngine {
   private stepNoiseBuffer: AudioBuffer | null = null;
 
   private enabled = true;
-  private volume = 0.62;
+  private volume = 0.72;
+  private silentAudioEl: HTMLAudioElement | null = null;
+  private iosRouteUnlocked = false;
+  private onStateChange: ((running: boolean) => void) | null = null;
   private modeIndex = 0;
   private zone: ForestZone = 'pines';
   private isPlayingWalk = true;
@@ -189,10 +192,20 @@ export class ForestAudioEngine {
     }));
   }
 
+  setOnStateChange(cb: (running: boolean) => void) {
+    this.onStateChange = cb;
+  }
+
   setEnabled(enabled: boolean) {
     this.enabled = enabled;
-    if (enabled && this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+    if (enabled && this.ctx && this.ctx.state !== 'running') {
+      this.ctx
+        .resume()
+        .then(() => {
+          this.updateMasterGain();
+          this.onStateChange?.(this.ctx?.state === 'running');
+        })
+        .catch(() => {});
     }
     this.updateMasterGain();
   }
@@ -255,9 +268,9 @@ export class ForestAudioEngine {
 
     if (this.ctx && this.padFilter) {
       const now = this.ctx.currentTime;
-      const baseCutoff = isPlayingWalk ? 360 : 240;
-      const mouseLift = (mouseY + 1) * 0.5 * 250;
-      const cutoff = Math.max(150, Math.min(920, baseCutoff + mouseLift));
+      const baseCutoff = isPlayingWalk ? 520 : 360;
+      const mouseLift = (mouseY + 1) * 0.5 * 340;
+      const cutoff = Math.max(260, Math.min(1150, baseCutoff + mouseLift));
       this.padFilter.frequency.setTargetAtTime(cutoff, now, 0.35);
     }
   }
@@ -272,7 +285,42 @@ export class ForestAudioEngine {
     return curve;
   }
 
+  /** Switch iOS Safari into Media Playback route so sound works even with the physical Silent switch on */
+  private unlockIosAudioSession() {
+    try {
+      const nav = navigator as Navigator & {
+        audioSession?: { type: string };
+      };
+      if (nav.audioSession && nav.audioSession.type !== 'playback') {
+        nav.audioSession.type = 'playback';
+      }
+    } catch {
+      // AudioSession API not supported on this browser
+    }
+    if (!this.iosRouteUnlocked && typeof Audio !== 'undefined') {
+      try {
+        // Minimal 44-byte silent PCM WAV unlocks iOS WebKit playback route during a touch/click gesture
+        const silentWav =
+          'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+        const el = this.silentAudioEl ?? new Audio(silentWav);
+        el.setAttribute('playsinline', '');
+        el.volume = 0.01;
+        this.silentAudioEl = el;
+        const p = el.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            this.iosRouteUnlocked = true;
+          }).catch(() => {});
+        }
+      } catch {
+        // Ignore if blocked
+      }
+    }
+  }
+
   unlock(): boolean {
+    this.unlockIosAudioSession();
+
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -283,7 +331,12 @@ export class ForestAudioEngine {
       const ctx = new AudioCtx();
       this.ctx = ctx;
 
-      // Master bus -> Space Filter ("Another Room" muffle) -> Mild Glitch Shaper -> Destination
+      ctx.onstatechange = () => {
+        this.updateMasterGain();
+        this.onStateChange?.(ctx.state === 'running');
+      };
+
+      // Master bus -> Space Filter ("Another Room" muffle) -> Mild Glitch Shaper -> Gentle Compressor -> Destination
       const master = ctx.createGain();
       master.gain.value = 0.0001;
 
@@ -297,9 +350,22 @@ export class ForestAudioEngine {
       shaper.curve = this.makeSoftClipCurve(0.0);
       this.glitchShaper = shaper;
 
+      // Gentle dynamics compressor + makeup gain keeps music & chimes audible on tiny phone speakers without clipping
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -20;
+      comp.knee.value = 18;
+      comp.ratio.value = 4;
+      comp.attack.value = 0.01;
+      comp.release.value = 0.25;
+
+      const makeup = ctx.createGain();
+      makeup.gain.value = 1.45;
+
       master.connect(spaceFilter);
       spaceFilter.connect(shaper);
-      shaper.connect(ctx.destination);
+      shaper.connect(comp);
+      comp.connect(makeup);
+      makeup.connect(ctx.destination);
       this.masterGain = master;
 
       // Lush Eno-style spacious stereo echo tail
@@ -309,34 +375,35 @@ export class ForestAudioEngine {
       delayFb.gain.value = 0.44;
       const delayFilter = ctx.createBiquadFilter();
       delayFilter.type = 'lowpass';
-      delayFilter.frequency.value = 1150;
+      delayFilter.frequency.value = 1350;
       delay.connect(delayFilter);
       delayFilter.connect(delayFb);
       delayFb.connect(delay);
       delayFilter.connect(master);
       this.delayNode = delay;
 
-      // Warm pacific sine pad
+      // Warm pacific sine/triangle pad (higher cutoff + upper harmonic so phone speakers reproduce it richly)
       const padFilter = ctx.createBiquadFilter();
       padFilter.type = 'lowpass';
-      padFilter.frequency.value = 380;
+      padFilter.frequency.value = 520;
       padFilter.Q.value = 0.7;
 
       const padGain = ctx.createGain();
-      padGain.gain.value = 0.13;
+      padGain.gain.value = 0.16;
       padFilter.connect(padGain);
       padGain.connect(master);
       this.padFilter = padFilter;
       this.padGain = padGain;
 
       const mode = MUSICAL_MODES[this.modeIndex];
-      this.padOscs = mode.droneRoots.map((freq, idx) => {
+      const padFreqs = [...mode.droneRoots, mode.droneRoots[0] * 2];
+      this.padOscs = padFreqs.map((freq, idx) => {
         const osc = ctx.createOscillator();
         osc.type = idx === 0 ? 'sine' : 'triangle';
         osc.frequency.value = freq;
-        osc.detune.value = (idx - 1) * 4.5;
+        osc.detune.value = (idx - 1.5) * 4.2;
         const g = ctx.createGain();
-        g.gain.value = idx === 0 ? 0.42 : 0.24;
+        g.gain.value = idx === 0 ? 0.38 : idx === 3 ? 0.16 : 0.24;
         osc.connect(g);
         g.connect(padFilter);
         osc.start();
@@ -419,8 +486,24 @@ export class ForestAudioEngine {
       this.rumbleGain = rumbleGain;
     }
 
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+    if (this.ctx.state !== 'running') {
+      // Synchronous 1-sample silent buffer wake-up required by strict mobile WebKit
+      try {
+        const wakeBuf = this.ctx.createBuffer(1, 1, 22050);
+        const wakeSrc = this.ctx.createBufferSource();
+        wakeSrc.buffer = wakeBuf;
+        wakeSrc.connect(this.ctx.destination);
+        wakeSrc.start(0);
+      } catch {
+        // Ignore
+      }
+      this.ctx
+        .resume()
+        .then(() => {
+          this.updateMasterGain();
+          this.onStateChange?.(this.ctx?.state === 'running');
+        })
+        .catch(() => {});
     }
     this.updateMasterGain();
     return this.ctx.state === 'running';
@@ -428,7 +511,7 @@ export class ForestAudioEngine {
 
   private updateMasterGain() {
     if (!this.ctx || !this.masterGain) return;
-    const target = this.enabled ? Math.max(0.0001, this.volume * 0.45) : 0.0001;
+    const target = this.enabled ? Math.max(0.0001, this.volume * 0.62) : 0.0001;
     this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.25);
   }
 
@@ -437,7 +520,10 @@ export class ForestAudioEngine {
     const now = this.ctx.currentTime;
     const mode = MUSICAL_MODES[this.modeIndex];
     this.padOscs.forEach((osc, idx) => {
-      const targetFreq = mode.droneRoots[idx] ?? mode.droneRoots[0];
+      const targetFreq =
+        idx === 3
+          ? mode.droneRoots[0] * 2
+          : (mode.droneRoots[idx] ?? mode.droneRoots[0]);
       osc.frequency.setTargetAtTime(targetFreq, now, 1.8);
     });
   }
@@ -1291,6 +1377,10 @@ export class ForestAudioEngine {
   }
 
   dispose() {
+    if (this.silentAudioEl) {
+      this.silentAudioEl.pause();
+      this.silentAudioEl = null;
+    }
     if (this.ctx) {
       this.ctx.close().catch(() => {});
       this.ctx = null;
