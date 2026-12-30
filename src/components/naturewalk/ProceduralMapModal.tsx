@@ -641,7 +641,6 @@ export function ProceduralMapModal({
           onPointerLeave={() => {
             if (!dragRef.current) setHoveredZone(null);
           }}
-          style={{ width: `${dims.w}px`, height: `${dims.h}px` }}
           className="nw-map-canvas"
         />
 

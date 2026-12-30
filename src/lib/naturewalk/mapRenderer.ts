@@ -416,6 +416,9 @@ export class Map3DRenderer {
   constructor(canvas: HTMLCanvasElement, input: MapReliefInput) {
     const width = canvas.clientWidth || window.innerWidth;
     const height = canvas.clientHeight || window.innerHeight;
+    const initRadius = width < height ? 34.0 : 26.5;
+    this.targetRadius = initRadius;
+    this.smoothRadius = initRadius;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
     this.renderer = new THREE.WebGLRenderer({
@@ -645,7 +648,7 @@ export class Map3DRenderer {
   resetView() {
     this.targetAzimuth = 0;
     this.targetPolar = 0.68;
-    this.targetRadius = 26.5;
+    this.targetRadius = this.cssWidth < this.cssHeight ? 34.0 : 26.5;
   }
 
   /** Registers 3D node positions to be projected into screen CSS pixels every frame (zero React re-renders!) */
@@ -699,6 +702,13 @@ export class Map3DRenderer {
   private loop = (now: number) => {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
+
+    // Auto-sync canvas CSS size every frame (guarantees 3D projection & pins never desync on mobile!)
+    const cw = this.renderer.domElement.clientWidth;
+    const ch = this.renderer.domElement.clientHeight;
+    if (cw > 0 && ch > 0 && (cw !== this.cssWidth || ch !== this.cssHeight)) {
+      this.resize(cw, ch);
+    }
 
     const delta = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
