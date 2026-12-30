@@ -10,6 +10,7 @@ import {
 import { HudGrid } from '@/lib/naturewalk/hudGrid';
 import type { ForestHudState } from '@/lib/naturewalk/types';
 import { ProceduralMapModal } from './ProceduralMapModal';
+import { WelcomePrelude } from './WelcomePrelude';
 
 const INITIAL_HUD: ForestHudState = {
   isPlaying: false,
@@ -59,6 +60,7 @@ export function NatureWalkCanvas() {
   const [hud, setHud] = useState<ForestHudState>(INITIAL_HUD);
   const [entered, setEntered] = useState(false);
   const [engineReady, setEngineReady] = useState(false);
+  const [showPrelude, setShowPrelude] = useState(true);
   const pendingEnterRef = useRef<boolean | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
   const [zenFullscreen, setZenFullscreen] = useState(false);
@@ -477,6 +479,13 @@ export function NatureWalkCanvas() {
         className={`nw-canvas${engineReady ? ' nw-canvas--ready' : ''}`}
       />
 
+      {showPrelude && (
+        <WelcomePrelude
+          dissolving={engineReady}
+          onDone={() => setShowPrelude(false)}
+        />
+      )}
+
       {!entered && (
         <div className="nw-welcome">
           <button
@@ -503,6 +512,14 @@ export function NatureWalkCanvas() {
             >
               [ ENTER SILENTLY ]
             </button>
+          </div>
+        </div>
+      )}
+
+      {entered && !engineReady && (
+        <div className="nw-welcome" aria-live="polite">
+          <div className="nw-welcome-center">
+            <div className="nw-welcome-title">· · ·</div>
           </div>
         </div>
       )}
