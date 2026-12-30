@@ -390,12 +390,23 @@ export class EcologicalInteractionsSystem {
       );
       const g = new THREE.Group();
       const body = new THREE.Mesh(dfBodyGeo, bMat);
+      // Bulbous compound-eye head + muscular thorax bulge
+      const dfHead = new THREE.Mesh(
+        track(new THREE.SphereGeometry(0.024, 6, 5).scale(1.25, 0.95, 0.9)),
+        bMat,
+      );
+      dfHead.position.set(0, 0.004, 0.17);
+      const dfThorax = new THREE.Mesh(
+        track(new THREE.SphereGeometry(0.026, 6, 5).scale(0.85, 1.0, 1.35)),
+        bMat,
+      );
+      dfThorax.position.set(0, 0.006, 0.11);
       const fw = new THREE.Mesh(dfWingGeo, wMat);
       fw.position.set(0, 0.015, 0.04);
       const hw = new THREE.Mesh(dfWingGeo, wMat);
       hw.position.set(0, 0.012, -0.02);
       hw.scale.set(0.88, 1, 0.92);
-      g.add(body, fw, hw);
+      g.add(body, dfHead, dfThorax, fw, hw);
 
       const wc = dfWaterCenters[i % dfWaterCenters.length];
       const reedAnchor =
@@ -482,6 +493,17 @@ export class EcologicalInteractionsSystem {
       }
       const g = new THREE.Group();
       const body = new THREE.Mesh(wpBodyGeo, wpBodyMat);
+      // Stiff wedge prop-tail braced against the tree bark
+      const propTail = new THREE.Mesh(
+        track(
+          new THREE.ConeGeometry(0.055, 0.22, 4)
+            .scale(1.0, 1.0, 0.25)
+            .rotateX(Math.PI),
+        ),
+        wpWingMat,
+      );
+      propTail.position.set(0, -0.2, -0.03);
+      propTail.rotation.x = 0.22;
       const headPivot = new THREE.Group();
       headPivot.position.set(0, 0.16, 0.02);
       const head = new THREE.Mesh(wpHeadGeo, wpCrestMat);
@@ -491,7 +513,7 @@ export class EcologicalInteractionsSystem {
       const lw = new THREE.Mesh(wpWingGeo, wpWingMat);
       const rw = new THREE.Mesh(wpWingGeo, wpWingMat);
       rw.scale.x = -1;
-      g.add(body, headPivot, lw, rw);
+      g.add(body, propTail, headPivot, lw, rw);
       g.position.set(trunks[0].x, trunks[0].y + 2.4, trunks[0].z);
       this.root.add(g);
 
@@ -546,6 +568,24 @@ export class EcologicalInteractionsSystem {
         side: THREE.DoubleSide,
       }),
     );
+    const kfCrestGeo = track(
+      new THREE.ConeGeometry(0.05, 0.12, 5).rotateX(-0.6),
+    );
+    const kfBillGeo = track(
+      new THREE.ConeGeometry(0.018, 0.22, 5).rotateX(Math.PI * 0.5),
+    );
+    const kfTailGeo = track(
+      new THREE.ConeGeometry(0.05, 0.14, 4)
+        .scale(1, 0.25, 1)
+        .rotateX(-Math.PI * 0.5),
+    );
+    const kfBreastMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xd87a3c,
+        emissive: 0x4e260c,
+        emissiveIntensity: 0.35,
+      }),
+    );
     const kfWaterCenters = [
       pathData.bayouCenter,
       pathData.willowCenter,
@@ -567,10 +607,21 @@ export class EcologicalInteractionsSystem {
       );
       const g = new THREE.Group();
       const body = new THREE.Mesh(kfBodyGeo, kfMat);
+      const breast = new THREE.Mesh(
+        track(new THREE.SphereGeometry(0.08, 6, 5).scale(0.85, 0.72, 1.15)),
+        kfBreastMat,
+      );
+      breast.position.set(0, -0.035, 0.04);
+      const crest = new THREE.Mesh(kfCrestGeo, kfMat);
+      crest.position.set(0, 0.09, 0.1);
+      const bill = new THREE.Mesh(kfBillGeo, kfBreastMat);
+      bill.position.set(0, 0.04, 0.24);
+      const tail = new THREE.Mesh(kfTailGeo, kfMat);
+      tail.position.set(0, 0.01, -0.19);
       const lw = new THREE.Mesh(kfWingGeo, kfMat);
       const rw = new THREE.Mesh(kfWingGeo, kfMat);
       rw.scale.x = -1;
-      g.add(body, lw, rw);
+      g.add(body, breast, crest, bill, tail, lw, rw);
       g.position.copy(perch);
       this.root.add(g);
       this.kingfishers.push({
@@ -599,6 +650,14 @@ export class EcologicalInteractionsSystem {
         side: THREE.DoubleSide,
       }),
     );
+    const hawkTailGeo = track(
+      new THREE.ConeGeometry(0.38, 0.56, 5)
+        .scale(1, 0.12, 1)
+        .rotateX(-Math.PI * 0.5),
+    );
+    const hawkHeadGeo = track(
+      new THREE.ConeGeometry(0.1, 0.24, 5).rotateX(Math.PI * 0.5),
+    );
     const hawkZones: (keyof typeof ZONE_BY_ID)[] = [
       'canyon',
       'peaks',
@@ -609,10 +668,14 @@ export class EcologicalInteractionsSystem {
       const center = zonePt(hawkZones[i % hawkZones.length], 0.45, 0);
       const g = new THREE.Group();
       const body = new THREE.Mesh(hawkBodyGeo, hawkMat);
+      const tail = new THREE.Mesh(hawkTailGeo, hawkMat);
+      tail.position.set(0, 0.01, -0.68);
+      const head = new THREE.Mesh(hawkHeadGeo, hawkMat);
+      head.position.set(0, 0.03, 0.58);
       const lw = new THREE.Mesh(hawkWingGeo, hawkMat);
       const rw = new THREE.Mesh(hawkWingGeo, hawkMat);
       rw.scale.x = -1;
-      g.add(body, lw, rw);
+      g.add(body, tail, head, lw, rw);
       this.root.add(g);
       this.hawks.push({
         group: g,
@@ -640,6 +703,21 @@ export class EcologicalInteractionsSystem {
         side: THREE.DoubleSide,
       }),
     );
+    const hbBillGeo = track(
+      new THREE.ConeGeometry(0.008, 0.14, 4).rotateX(Math.PI * 0.5),
+    );
+    const hbTailGeo = track(
+      new THREE.ConeGeometry(0.04, 0.1, 4)
+        .scale(1, 0.2, 1)
+        .rotateX(-Math.PI * 0.5),
+    );
+    const hbRubyMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xff3b78,
+        emissive: 0xa01848,
+        emissiveIntensity: 0.75,
+      }),
+    );
     const hbZones: (keyof typeof ZONE_BY_ID)[] = [
       'jungleriver',
       'moor',
@@ -663,10 +741,20 @@ export class EcologicalInteractionsSystem {
       }
       const g = new THREE.Group();
       const body = new THREE.Mesh(hbBodyGeo, hbMat);
+      const throat = new THREE.Mesh(
+        track(new THREE.SphereGeometry(0.032, 5, 5)),
+        hbRubyMat,
+      );
+      throat.position.set(0, 0.01, 0.075);
+      const bill = new THREE.Mesh(hbBillGeo, hbRubyMat);
+      bill.position.set(0, 0.015, 0.15);
+      const tail = new THREE.Mesh(hbTailGeo, hbMat);
+      tail.position.set(0, -0.02, -0.11);
+      tail.rotation.x = -0.35;
       const lw = new THREE.Mesh(hbWingGeo, hbMat);
       const rw = new THREE.Mesh(hbWingGeo, hbMat);
       rw.scale.x = -1;
-      g.add(body, lw, rw);
+      g.add(body, throat, bill, tail, lw, rw);
       g.position.copy(blooms[0]);
       this.root.add(g);
       this.hummingbirds.push({
@@ -695,6 +783,12 @@ export class EcologicalInteractionsSystem {
         side: THREE.DoubleSide,
       }),
     );
+    // Forked tail streamers for coastal terns & dusk swallows
+    const forkStreamerGeo = track(
+      new THREE.ConeGeometry(0.032, 0.34, 4)
+        .scale(1, 1, 0.25)
+        .rotateX(-Math.PI * 0.5),
+    );
     const ternCenters = [
       pathData.coveOceanCenter,
       pathData.seaStacksCenter,
@@ -705,10 +799,16 @@ export class EcologicalInteractionsSystem {
       const c = ternCenters[i % ternCenters.length];
       const g = new THREE.Group();
       const body = new THREE.Mesh(ternBodyGeo, ternMat);
+      const fl = new THREE.Mesh(forkStreamerGeo, ternMat);
+      fl.position.set(-0.07, 0, -0.4);
+      fl.rotation.y = 0.26;
+      const fr = new THREE.Mesh(forkStreamerGeo, ternMat);
+      fr.position.set(0.07, 0, -0.4);
+      fr.rotation.y = -0.26;
       const lw = new THREE.Mesh(ternWingGeo, ternMat);
       const rw = new THREE.Mesh(ternWingGeo, ternMat);
       rw.scale.x = -1;
-      g.add(body, lw, rw);
+      g.add(body, fl, fr, lw, rw);
       this.root.add(g);
       this.terns.push({
         group: g,
@@ -724,8 +824,11 @@ export class EcologicalInteractionsSystem {
       });
     }
 
-    // === 7. 6 DUSK SWALLOWS / NIGHTJARS ===
-    const swWingGeo = makeWingGeo(0.36, 0.11);
+    // === 7. 6 DUSK SWALLOWS / NIGHTJARS (Sleek body + forked tail streamers + crescent wings) ===
+    const swBodyGeo = track(
+      new THREE.SphereGeometry(0.065, 6, 5).scale(0.7, 0.62, 2.2),
+    );
+    const swWingGeo = makeWingGeo(0.38, 0.11);
     const swMat = track(
       new THREE.MeshStandardMaterial({
         color: 0x7ca2c8,
@@ -738,10 +841,19 @@ export class EcologicalInteractionsSystem {
     for (let i = 0; i < 6; i++) {
       const c = zonePt(swZones[i % swZones.length], 0.35 + (i % 2) * 0.3, 0);
       const g = new THREE.Group();
+      const body = new THREE.Mesh(swBodyGeo, swMat);
+      const fl = new THREE.Mesh(forkStreamerGeo, swMat);
+      fl.scale.setScalar(0.65);
+      fl.position.set(-0.045, 0, -0.2);
+      fl.rotation.y = 0.28;
+      const fr = new THREE.Mesh(forkStreamerGeo, swMat);
+      fr.scale.setScalar(0.65);
+      fr.position.set(0.045, 0, -0.2);
+      fr.rotation.y = -0.28;
       const lw = new THREE.Mesh(swWingGeo, swMat);
       const rw = new THREE.Mesh(swWingGeo, swMat);
       rw.scale.x = -1;
-      g.add(lw, rw);
+      g.add(body, fl, fr, lw, rw);
       this.root.add(g);
       this.swallows.push({
         group: g,
@@ -858,8 +970,9 @@ export class EcologicalInteractionsSystem {
       if (wp.state === 'fly') {
         wp.flyT += delta * 0.85;
         const u = Math.min(1, wp.flyT);
-        // Undulating flap-glide flight: y = lerp + A*sin(2*pi*u)
-        const undulate = Math.sin(u * Math.PI * 3.0) * 0.55;
+        // True undulating woodpecker bounding flight: flaps on climb, folds wings in roller-coaster trough!
+        const boundWave = Math.sin(u * Math.PI * 3.0);
+        const undulate = boundWave * 0.72;
         wp.group.position.set(
           THREE.MathUtils.lerp(wp.flyStart.x, wp.flyEnd.x, u),
           THREE.MathUtils.lerp(wp.flyStart.y, wp.flyEnd.y, u) + undulate,
@@ -869,7 +982,10 @@ export class EcologicalInteractionsSystem {
           wp.flyEnd.x - wp.flyStart.x,
           wp.flyEnd.z - wp.flyStart.z,
         );
-        const flap = Math.sin(elapsed * 18 + wp.phase) * 0.72;
+        const isTucking = Math.cos(u * Math.PI * 3.0) < -0.1;
+        const flap = isTucking
+          ? -0.55
+          : Math.sin(elapsed * 20 + wp.phase) * 0.75;
         wp.leftWing.rotation.z = flap;
         wp.rightWing.rotation.z = -flap;
         if (u >= 1) {
@@ -889,7 +1005,12 @@ export class EcologicalInteractionsSystem {
           }
         } else {
           wp.headPivot.rotation.x = 0;
-          wp.climbH += delta * 0.38;
+          // Jerky vertical hitch-climbing hops up the bark
+          const hitchPulse = Math.pow(
+            Math.max(0, Math.sin(elapsed * 5.2 + wp.phase)),
+            4,
+          );
+          wp.climbH += delta * (0.12 + hitchPulse * 1.4);
           if (wp.climbH > 6.5) wp.climbH = 2.0;
         }
         wp.group.position.set(trunk.x, trunk.y + wp.climbH, trunk.z);
@@ -962,9 +1083,12 @@ export class EcologicalInteractionsSystem {
           THREE.MathUtils.lerp(kf.perch.y, kf.waterPos.y, drop),
           THREE.MathUtils.lerp(kf.perch.z, kf.waterPos.z, u),
         );
-        kf.group.rotation.x = 0.85;
-        kf.leftWing.rotation.z = -0.6;
-        kf.rightWing.rotation.z = 0.6;
+        // Snap wings tightly back into torpedo tuck during vertical plunge!
+        kf.group.rotation.x = 0.95;
+        kf.leftWing.scale.x = 0.25;
+        kf.rightWing.scale.x = -0.25;
+        kf.leftWing.rotation.z = -0.65;
+        kf.rightWing.rotation.z = 0.65;
         if (u >= 1) {
           this.splashes.spawnSplash(
             kf.waterPos.x,
@@ -982,6 +1106,8 @@ export class EcologicalInteractionsSystem {
       } else {
         kf.t += delta * 0.85;
         const u = Math.min(1, kf.t);
+        kf.leftWing.scale.x = 1.0;
+        kf.rightWing.scale.x = -1.0;
         kf.group.position.set(
           THREE.MathUtils.lerp(kf.waterPos.x, kf.perch.x, u),
           THREE.MathUtils.lerp(kf.waterPos.y, kf.perch.y, Math.sqrt(u)),
@@ -999,7 +1125,7 @@ export class EcologicalInteractionsSystem {
       }
     }
 
-    // 4. Thermal-Soaring Canyon Hawks / Golden Eagles
+    // 4. Thermal-Soaring Canyon Hawks / Golden Eagles (upward dihedral + rare corrective beats)
     for (const h of this.hawks) {
       if (h.center.distanceToSquared(cameraPos) > 95 * 95) continue;
       h.angle += delta * h.speed;
@@ -1008,8 +1134,10 @@ export class EcologicalInteractionsSystem {
       const z = h.center.z + Math.sin(h.angle) * r;
       const y = h.baseY + Math.sin(elapsed * 0.18 + h.phase) * 4.5;
       h.group.position.set(x, y, z);
-      h.group.rotation.set(0, -h.angle, 0.22); // graceful thermal banking
-      const glide = Math.sin(elapsed * 1.4 + h.phase) * 0.12;
+      h.group.rotation.set(0, -h.angle, 0.26); // graceful thermal banking
+      const rareBeat =
+        Math.max(0, Math.sin(elapsed * 0.35 + h.phase) - 0.72) * 3.5;
+      const glide = 0.14 + Math.sin(elapsed * 4.2 + h.phase) * 0.28 * rareBeat;
       h.leftWing.rotation.z = glide;
       h.rightWing.rotation.z = -glide;
       if (h.center.distanceToSquared(cameraPos) < 48 * 48 && !activeEq) {
@@ -1017,7 +1145,7 @@ export class EcologicalInteractionsSystem {
       }
     }
 
-    // 5. Flower-Hovering Iridescent Hummingbirds (38Hz Wing Blur)
+    // 5. Flower-Hovering Iridescent Hummingbirds (38Hz Figure-8 Wing Blur + Corolla Pull-Back)
     for (const hb of this.hummingbirds) {
       if (hb.pos.distanceToSquared(cameraPos) > 55 * 55) continue;
       hb.timer -= delta;
@@ -1026,11 +1154,17 @@ export class EcologicalInteractionsSystem {
         hb.bloomIdx = (hb.bloomIdx + 1) % hb.blooms.length;
         hb.timer = 1.6 + this.rng() * 2.2;
       }
-      hb.pos.lerp(targetBloom, 1 - Math.exp(-delta * 9.5));
+      // Brief backward pull-back from flower corolla right before darting to next bloom!
+      const pullBack = hb.timer < 0.25 ? 0.22 : 0;
+      hb.pos.lerp(targetBloom, 1 - Math.exp(-delta * 10.5));
       hb.group.position.set(
-        hb.pos.x + Math.sin(elapsed * 7 + hb.phase) * 0.05,
+        hb.pos.x + Math.sin(elapsed * 7 + hb.phase) * 0.05 - pullBack,
         hb.pos.y + Math.cos(elapsed * 5 + hb.phase) * 0.04,
         hb.pos.z,
+      );
+      hb.group.rotation.y = Math.atan2(
+        targetBloom.x - hb.pos.x,
+        targetBloom.z - hb.pos.z,
       );
       const blurFlap = Math.sin(elapsed * 140 + hb.phase) * 0.85;
       hb.leftWing.rotation.z = blurFlap;
@@ -1046,7 +1180,7 @@ export class EcologicalInteractionsSystem {
       const z = tr.center.z + Math.sin(tr.angle) * tr.radius;
       const y = tr.waterY + 1.85 + dip * 1.45;
       tr.group.position.set(x, y, z);
-      tr.group.rotation.set(0, -tr.angle, 0.28 * dip);
+      tr.group.rotation.set(0, -tr.angle, 0.34 * dip);
       const flap = Math.sin(elapsed * 5.2 + tr.phase) * 0.36;
       tr.leftWing.rotation.z = flap;
       tr.rightWing.rotation.z = -flap;
@@ -1059,19 +1193,18 @@ export class EcologicalInteractionsSystem {
       }
     }
 
-    // 7. Crescent-Winged Dusk Swallows / Nightjars
+    // 7. Crescent-Winged Dusk Swallows / Nightjars (agile banking S-carves + flick-flap / glide)
     for (const sw of this.swallows) {
       if (sw.center.distanceToSquared(cameraPos) > 75 * 75) continue;
       sw.angle += delta * sw.speed;
-      const x =
-        sw.center.x +
-        Math.cos(sw.angle) * sw.radius +
-        Math.sin(sw.angle * 2.3) * 2.2;
+      const carve = Math.sin(sw.angle * 2.3);
+      const x = sw.center.x + Math.cos(sw.angle) * sw.radius + carve * 2.4;
       const z = sw.center.z + Math.sin(sw.angle) * sw.radius;
       const y = sw.center.y + 4.2 + Math.sin(sw.angle * 1.7 + sw.phase) * 1.6;
       sw.group.position.set(x, y, z);
-      sw.group.rotation.set(0, -sw.angle, Math.sin(sw.angle * 2.0) * 0.35);
-      const flap = Math.sin(elapsed * 11 + sw.phase) * 0.55;
+      sw.group.rotation.set(0, -sw.angle, carve * 0.72);
+      const glideGate = Math.sin(elapsed * 1.8 + sw.phase) > -0.15 ? 1 : 0.15;
+      const flap = Math.sin(elapsed * 13 + sw.phase) * 0.58 * glideGate;
       sw.leftWing.rotation.z = flap;
       sw.rightWing.rotation.z = -flap;
     }
