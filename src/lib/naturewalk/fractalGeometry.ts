@@ -1262,35 +1262,53 @@ export function createMobiusRibbonGeometry(
 
 // --- V11 CANYON, CAVERN & MAP-ACCURATE DISTANT HORIZON GEOMETRIES ---
 
-/** Horizontally stratified Red-Rock Canyon sandstone monolith with vertical erosion gullies */
+/** Horizontally stratified earthen canyon mesa/butte with stepped sedimentary ledges & desert varnish */
 export function createStratifiedCanyonWallGeometry(
   seed = 443,
 ): THREE.BufferGeometry {
-  const geo = new THREE.CylinderGeometry(2.6, 3.8, 12.5, 14, 14);
-  geo.translate(0, 5.8, 0);
+  const geo = new THREE.CylinderGeometry(3.5, 4.3, 12.2, 16, 18);
+  geo.translate(0, 5.7, 0);
   const pos = geo.attributes.position;
   const colors = new Float32Array(pos.count * 3);
 
-  const cTerracotta = new THREE.Color(0xa64e32);
-  const cOchreBand = new THREE.Color(0xd27e4c);
-  const cDeepRed = new THREE.Color(0x6e2d20);
+  const cShaleUmber = new THREE.Color(0x3c3430);
+  const cClaystone = new THREE.Color(0x6a5646);
+  const cSandstone = new THREE.Color(0x94816a);
+  const cLimestoneSeam = new THREE.Color(0xb2a692);
+  const cDesertVarnish = new THREE.Color(0x363438);
   const tmp = new THREE.Color();
 
   for (let i = 0; i < pos.count; i++) {
     const vx = pos.getX(i);
     const vy = pos.getY(i);
     const vz = pos.getZ(i);
-    // Anisotropic strata: horizontal sedimentary ledges + vertical rain erosion flutings
-    const strata = Math.sin(vy * 2.1 + seed) * 0.14 + Math.sin(vy * 5.2) * 0.05;
+    // Quantized horizontal stair-step sedimentary ledges (reads as flat mesa rock, never rising flames)
+    const layer = vy * 0.65;
+    const stepIdx = Math.floor(layer);
+    const frac = layer - stepIdx;
+    const shelf = Math.sin(stepIdx * 1.9 + seed) * 0.16;
+    const ledgeLip =
+      (frac < 0.22 ? 0.1 : -0.04) * (0.6 + 0.4 * Math.cos(stepIdx * 2.7));
     const gully =
-      fbm3D(vx * 0.65 + seed, vy * 0.12, vz * 0.65 - seed, 3) * 0.34;
-    const scale = 1.0 + strata + gully;
+      fbm3D(vx * 0.55 + seed, vy * 0.08, vz * 0.55 - seed, 3) * 0.24;
+    const capTaper = vy > 10.8 ? 0.96 : 1.0;
+    const scale = (1.0 + shelf + ledgeLip + gully) * capTaper;
     pos.setXYZ(i, vx * scale, vy, vz * scale);
 
     const band =
-      0.5 + 0.5 * Math.sin(vy * 1.9 + fbm2D(vx * 0.3, vz * 0.3, 2) * 1.4);
-    tmp.copy(cDeepRed).lerp(cTerracotta, band);
-    if (band > 0.72) tmp.lerp(cOchreBand, (band - 0.72) / 0.28);
+      0.5 + 0.5 * Math.sin(vy * 1.85 + fbm2D(vx * 0.24, vz * 0.24, 2) * 1.1);
+    tmp.copy(cShaleUmber).lerp(cClaystone, Math.min(1, band * 1.35));
+    if (band > 0.52) {
+      tmp.lerp(cSandstone, Math.min(1, (band - 0.52) * 2.0));
+    }
+    if (band > 0.8) {
+      tmp.lerp(cLimestoneSeam, (band - 0.8) / 0.2);
+    }
+    // Subtle vertical desert-varnish rainwater patina streaks
+    const varnish = fbm2D(vx * 1.1 + seed * 0.3, vz * 1.1 - seed * 0.2, 2);
+    if (varnish > 0.38) {
+      tmp.lerp(cDesertVarnish, Math.min(0.45, (varnish - 0.38) * 0.95));
+    }
     colors[i * 3] = tmp.r;
     colors[i * 3 + 1] = tmp.g;
     colors[i * 3 + 2] = tmp.b;
@@ -1386,7 +1404,7 @@ export function createDistantHorizonRingGeometry(
 
   const cAlpine = new THREE.Color(0x52748e);
   const cVolcano = new THREE.Color(0x5c261c);
-  const cCanyon = new THREE.Color(0x6e3a28);
+  const cCanyon = new THREE.Color(0x6a584a);
   const cHill = new THREE.Color(0x283e36);
   const cBase = new THREE.Color(0x101820);
   const tmp = new THREE.Color();
@@ -1438,7 +1456,7 @@ export function createDistantHorizonRingGeometry(
     // 3-tier geological skyline strata: forested foothill -> dark granite crags -> moonlit snow caps!
     const cSnowCap = new THREE.Color(0xc2dcf0);
     const cGraniteWall = new THREE.Color(0x3a4a5a);
-    const cCanyonBand = new THREE.Color(0xb86842);
+    const cCanyonBand = new THREE.Color(0x9e907c);
     tmp.copy(cHill);
     tmp.lerp(cGraniteWall, wPeaks * 0.8);
     if (wPeaks > 0.25 && vy > 0.62) {

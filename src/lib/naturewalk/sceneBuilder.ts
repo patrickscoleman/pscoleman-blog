@@ -590,8 +590,8 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   const cSnowTrail = new THREE.Color(0x88a4b8);
   const cGlacierIce = new THREE.Color(0x3c84a8);
   const cSpringsTravertine = new THREE.Color(0x6e887e);
-  const cCanyonRed = new THREE.Color(0x9c4c30);
-  const cCanyonTrail = new THREE.Color(0xc87d52);
+  const cCanyonRed = new THREE.Color(0x5b4c3f);
+  const cCanyonTrail = new THREE.Color(0x8c7c66);
   const cVolcanicAsh = new THREE.Color(0x281918);
   const cVolcanicTrail = new THREE.Color(0x523228);
   const cCavernFloor = new THREE.Color(0x222634);
@@ -682,8 +682,8 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   const cSlopeRock = new THREE.Color(0x525e6c);
   const cGraniteRib = new THREE.Color(0x7c8a98);
   const cSubalpineHeather = new THREE.Color(0x6b5c46);
-  const cCanyonRust = new THREE.Color(0x6e2a1c);
-  const cCanyonSandstone = new THREE.Color(0xdc9462);
+  const cCanyonRust = new THREE.Color(0x3c3430);
+  const cCanyonSandstone = new THREE.Color(0xa89b86);
   const cCoolVale = new THREE.Color(0x1f363c);
 
   for (let i = 0; i < posAttr.count; i++) {
@@ -1199,7 +1199,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
 
   const agaveGeo = track(createDesertAgaveGeometry(727));
   const agaveMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x5c8c64, roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ color: 0x5f7a64, roughness: 0.86 }),
   );
   const agaveMesh = new THREE.InstancedMesh(agaveGeo, agaveMat, 60);
   let agIdx = 0;
