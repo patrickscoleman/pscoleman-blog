@@ -457,8 +457,8 @@ export class WordField {
   }
 
   resize(cols: number, rows: number): THREE.DataTexture {
-    const nextW = Math.max(24, Math.min(320, cols));
-    const nextH = Math.max(16, Math.min(200, rows));
+    const nextW = Math.max(24, Math.min(420, cols));
+    const nextH = Math.max(16, Math.min(260, rows));
     if (nextW === this.width && nextH === this.height) {
       return this.texture;
     }

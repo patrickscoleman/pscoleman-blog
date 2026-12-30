@@ -331,9 +331,12 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
 
   vec3 gradeOrganicColor(vec3 rgb, float targetLum) {
     float l = max(0.001, dot(rgb, vec3(0.299, 0.587, 0.114)));
-    vec3 chroma = mix(vec3(l), rgb, 1.38);
-    vec3 scaled = chroma * (targetLum / l) * vec3(0.98, 1.03, 1.03);
-    return mix(uColorBg, clamp(scaled, 0.0, 1.0), smoothstep(0.03, 0.20, targetLum));
+    // Richer organic chromatic separation so foliage, bark, water, stone, wildlife & fire read unmistakably
+    vec3 chroma = mix(vec3(l), rgb, 1.62);
+    vec3 scaled = chroma * (targetLum / l) * vec3(1.01, 1.04, 1.06);
+    // Subtle cool-shadow / warm-highlight tonal depth while preserving nocturnal atmosphere
+    vec3 tonal = mix(scaled * vec3(0.90, 0.98, 1.12), scaled * vec3(1.06, 1.03, 0.98), smoothstep(0.18, 0.72, targetLum));
+    return mix(uColorBg, clamp(tonal, 0.0, 1.0), smoothstep(0.025, 0.18, targetLum));
   }
 
   // Subtle hue skew so local word color feels harmoniously "just slightly off"
@@ -423,7 +426,7 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
 
   void main() {
     vec2 frag = gl_FragCoord.xy;
-    float cellSize = max(7.0, uCellSize);
+    float cellSize = max(4.2, uCellSize);
 
     // Stationary ASCII grid: rawCell & cellUv NEVER move!
     // Only the sampled scene & word characters INSIDE the fixed grid slide.
@@ -489,8 +492,8 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     float lU = dot(sU, vec3(0.299, 0.587, 0.114));
     float rawLum = (lL + lR + lD + lU) * 0.25;
 
-    // Gentle lift from V5: preserves dark breathing room while letting branches & grass read clearly
-    float lum = pow(clamp(rawLum, 0.0, 1.0), 0.76);
+    // Clearer nocturnal visibility so trees, wildlife, water & terrain read crisply at higher density
+    float lum = pow(clamp(rawLum, 0.0, 1.0), 0.70);
 
     float mouseDist = length((cellCenterUv - uMouse) * vec2(aspect, 1.0));
     float lanternBoost = exp(-mouseDist * 2.5) * 0.17;
@@ -520,9 +523,9 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     // Distant heat lightning sheet flash illuminating the upper horizon/sky from behind
     float lightningGlow = uLightningFlash * smoothstep(0.32, 0.92, cellCenterUv.y) * 0.42;
 
-    // Balanced nocturnal visibility: preserves crisp dark empty sky while letting shadowed bamboo/trees read clearly
+    // Balanced nocturnal visibility: preserves crisp dark empty sky while letting shadowed details pop
     float combined = lum + lanternBoost + mistLift + musicRipple + weatherGlow + lightningGlow;
-    float nocturnalLum = smoothstep(0.055, 0.58, combined);
+    float nocturnalLum = smoothstep(0.040, 0.53, combined);
 
     // Seamless dither-pattern morphing: Bayer 4x4 <-> diagonal ink crosshatch <-> organic stipple
     // Anchored to rawCell so the dither fabric stays completely stationary during content slides
@@ -641,9 +644,9 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
 
     float glyphMask = sampleGlyph(glyphIdx, cellUv);
 
-    float qSteps = 6.0;
-    vec3 rawGlyphColor = gradeOrganicColor(sceneRgb, min(1.0, ditheredLum * 1.24 + 0.07));
-    vec3 glyphColor = floor(clamp(rawGlyphColor + bayerCell * 0.13, 0.0, 0.999) * qSteps) / (qSteps - 1.0);
+    float qSteps = 12.0;
+    vec3 rawGlyphColor = gradeOrganicColor(sceneRgb, min(1.0, ditheredLum * 1.28 + 0.08));
+    vec3 glyphColor = floor(clamp(rawGlyphColor + bayerCell * 0.09, 0.0, 0.999) * qSteps) / (qSteps - 1.0);
 
     // Glitch #4: Diverse Spectral Iridescence & Fractal Interference (6 palettes x 5 mathematical topologies!)
     if (uPrismStrength > 0.01 && glyphIdx > 0.5 && edgeMag > 0.045) {

@@ -186,7 +186,7 @@ export class HudGrid {
 
     const topRow = Math.max(1, Math.min(8, 1 + input.topRowOffset));
     const marginX = input.compact ? 1 : 2;
-    const gap = input.compact ? 1 : 2;
+    const gap = 2;
 
     const { mapLabel, soundLabel, exitLabel } = HudGrid.getButtonLabels(
       input.mapOpen,
