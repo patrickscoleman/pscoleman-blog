@@ -387,7 +387,7 @@ export const GUIDE_REALMS: GuideRealm[] = [
     musicMode: 'C MAJ9',
     weather: 'Sea Spray, Mist, Pollen Updraft',
     inhabitants:
-      'Undulating manta ray, pulsating moon jellyfish, staghorn coral, terns, lotuses',
+      'Undulating manta ray, pulsating moon jellyfish, 5 reef coral species (staghorn, brain, table, tube, sea fans), terns, lotuses',
     equation: 'y = A|x|¹·³sin(kz − ωt); I_c ∝ |det(J_∇h)|⁻¹',
     description:
       'Caustic-lit turquoise reef atoll inhabited by a gliding batoid manta ray and bioluminescent jellyfish.',
@@ -458,6 +458,22 @@ export const GUIDE_FLORA_TERRAIN: GuideSystem[] = [
       'rₚ² = Σ r_c²; x(y) = δ(y/L)²·²; r(y) = r₀ + A·e^(−ky)(1 + ε·cos(mθ))',
     summary:
       'Includes weeping willows with tapering curtain ribbons, double-ringed bamboo culms with twig leaf fans, cathedral-buttress bayou cypresses with arching water roots & lacy Spanish moss, tiered old-growth sequoias, lenticel-banded silver birches, leaning coastal palms, wind-sculpted cliff cypresses, plank-buttress jungle banyans, stilt-root mangroves, umbrella acacias, spiral-grained junipers, moonlit sakura, sprawling live oaks, autumn maples, and golden subalpine larches.',
+  },
+  {
+    name: '5 Reef Coral Morphologies (Staghorn, Brain, Table, Tube & Sea Fan)',
+    category: 'Marine Flora',
+    locations: 'Coral Lagoon',
+    equation: 'r(θ,φ) = r₀ + A·sin(k·fbm(p)); L-system branching',
+    summary:
+      '3-level antler staghorn coral with glowing tips, Turing-grooved brain coral domes, tiered scalloped table corals, fluted organ-pipe tube clusters, and current-swaying gorgonian sea fans.',
+  },
+  {
+    name: 'Sunken Ruins Sanctuary Architecture',
+    category: 'Terrain / Landmarks',
+    locations: 'Sunken Ruins',
+    equation: 'r(θ) = R₀ − λ·fbm(2p); Doric fluting r = r₀(1−0.09|cos 6θ|)',
+    summary:
+      'Fluted colonnade arches with plinths and capitals, diagonally snapped columns with fallen drums, carved monolithic obelisks, crumbling ashlar window walls, and a 3-tier circular sanctuary altar.',
   },
   {
     name: 'GPU Upward-Normal Canopy Snow Deposition',
