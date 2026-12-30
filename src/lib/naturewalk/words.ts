@@ -347,6 +347,10 @@ const WEATHER_EQUATIONS: Record<TransientWeatherEvent, string[]> = {
   'volcanic-embers': ['DZ/DT=VB+FBM(P)', 'V(R)=1-(R/R0)^N'],
   'ocean-storm': ['N=SUM(A*COS(KX-WT))', 'J=1-SUM(Q*K*A*COS)'],
   'monsoon-shower': ['U(Y)=U*LN(Y/Z0)', 'V=V_WIND+V_TERM'],
+  sandstorm: ['Q=C*(R/G)*(U*-UT)*U*^2', 'DU=O(U0-U)DT+SDW'],
+  'diamond-dust': ['UK=SQRT(GH*SIN/CD)', 'I(T)=CRYSTAL-DRIFT'],
+  'sea-spray': ['DF/DR~U10^3.41', 'N=SUM(A*COS(KX-WT))'],
+  'ash-fall': ['WS=SQRT(4GDPR/3CDRA)', 'DZ/DT=VB+FBM(P)'],
 };
 
 const IMPERFECTION_GLYPHS = [3, 5, 6, 8, 9, 10, 11, 13, 15, 20, 21, 22];

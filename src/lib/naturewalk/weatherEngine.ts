@@ -13,7 +13,11 @@ export type TransientWeatherEvent =
   | 'falling-leaves'
   | 'volcanic-embers'
   | 'ocean-storm'
-  | 'monsoon-shower';
+  | 'monsoon-shower'
+  | 'sandstorm'
+  | 'diamond-dust'
+  | 'sea-spray'
+  | 'ash-fall';
 
 export interface WeatherTelemetry {
   event: TransientWeatherEvent;
@@ -21,6 +25,11 @@ export interface WeatherTelemetry {
   rainLevel: number;
   snowLevel: number;
   blizzardLevel: number;
+  sandstormLevel: number;
+  diamondDustLevel: number;
+  seaSprayLevel: number;
+  ashLevel: number;
+  snowAccum: number; // 0..1 dynamic snow accumulation on tree canopies
   fogLevel: number;
   mistSurge: number;
   pollenLevel: number;
@@ -63,6 +72,7 @@ export class WeatherEngine {
   // Shared Ornstein-Uhlenbeck wind gust state: du = theta*(mu - u)*dt + sigma*dW
   private windX = 1.2;
   private windZ = 0.4;
+  private snowAccum = 0;
 
   // Multi-stroke heat lightning state
   private lightningFlash = 0;
@@ -196,28 +206,36 @@ export class WeatherEngine {
 
   private pickNextEvent(zone: ForestZone): TransientWeatherEvent {
     // Subterranean caves have no outdoor sky weather
-    if (zone === 'cavern' || zone === 'glacier') return 'calm';
+    if (zone === 'cavern') return 'calm';
 
-    if (this.currentEvent !== 'calm' && this.rng() < 0.62) {
+    if (this.currentEvent !== 'calm' && this.rng() < 0.58) {
       return 'calm';
     }
 
     const r = this.rng();
+    if (zone === 'glacier') {
+      if (r < 0.24) return 'calm';
+      if (r < 0.66) return 'diamond-dust';
+      if (r < 0.88) return 'snow-flurry';
+      return 'blizzard';
+    }
     if (zone === 'peaks' || zone === 'cloudsea') {
       if (r < 0.16) return 'calm';
-      if (r < 0.64) return 'snow-flurry';
-      if (r < 0.8) return 'blizzard';
+      if (r < 0.46) return 'snow-flurry';
+      if (r < 0.7) return 'diamond-dust';
+      if (r < 0.86) return 'blizzard';
       return 'fog-bank';
     }
     if (zone === 'caldera') {
       if (r < 0.18) return 'calm';
-      if (r < 0.78) return 'volcanic-embers';
+      if (r < 0.56) return 'volcanic-embers';
+      if (r < 0.84) return 'ash-fall';
       return 'heat-lightning';
     }
-    if (zone === 'canyon' || zone === 'dunes' || zone === 'saltflats') {
-      if (r < 0.44) return 'calm';
-      if (r < 0.76) return 'heat-lightning';
-      return 'pollen-updraft';
+    if (zone === 'dunes' || zone === 'canyon' || zone === 'saltflats') {
+      if (r < 0.34) return 'calm';
+      if (r < 0.72) return 'sandstorm';
+      return 'heat-lightning';
     }
     if (
       zone === 'bayou' ||
@@ -226,56 +244,65 @@ export class WeatherEngine {
       zone === 'ruins'
     ) {
       if (r < 0.2) return 'calm';
-      if (r < 0.5) return 'fog-bank';
-      if (r < 0.76) return 'mist-surge';
-      if (r < 0.92) return 'rain-squall';
+      if (r < 0.48) return 'fog-bank';
+      if (r < 0.74) return 'mist-surge';
+      if (r < 0.9) return 'rain-squall';
       return 'pollen-updraft';
     }
     if (zone === 'birch') {
-      if (r < 0.18) return 'calm';
-      if (r < 0.78) return 'falling-leaves';
-      return 'mist-surge';
+      if (r < 0.2) return 'calm';
+      if (r < 0.72) return 'falling-leaves';
+      if (r < 0.88) return 'mist-surge';
+      return 'rain-squall';
     }
     if (zone === 'fungi' || zone === 'bamboo' || zone === 'redwood') {
-      if (r < 0.22) return 'calm';
-      if (r < 0.54) return 'pollen-updraft';
+      if (r < 0.24) return 'calm';
+      if (r < 0.56) return 'pollen-updraft';
       if (r < 0.8) return 'mist-surge';
       return 'rain-squall';
     }
-    if (zone === 'downs' || zone === 'steppe' || zone === 'moor') {
-      if (r < 0.36) return 'calm';
-      if (r < 0.58) return 'mist-surge';
-      if (r < 0.76) return 'pollen-updraft';
-      if (r < 0.92) return 'rain-squall';
+    if (zone === 'steppe') {
+      if (r < 0.3) return 'calm';
+      if (r < 0.56) return 'sandstorm';
+      if (r < 0.78) return 'heat-lightning';
+      return 'pollen-updraft';
+    }
+    if (zone === 'downs' || zone === 'moor') {
+      if (r < 0.32) return 'calm';
+      if (r < 0.54) return 'mist-surge';
+      if (r < 0.74) return 'pollen-updraft';
+      if (r < 0.9) return 'rain-squall';
       return 'heat-lightning';
     }
     if (zone === 'ocean') {
-      if (r < 0.24) return 'calm';
-      if (r < 0.62) return 'ocean-storm';
-      if (r < 0.84) return 'mist-surge';
+      if (r < 0.2) return 'calm';
+      if (r < 0.54) return 'ocean-storm';
+      if (r < 0.82) return 'sea-spray';
       return 'heat-lightning';
     }
     if (zone === 'jungleriver' || zone === 'waterfall') {
-      if (r < 0.22) return 'calm';
+      if (r < 0.2) return 'calm';
       if (r < 0.66) return 'monsoon-shower';
       return 'mist-surge';
     }
     if (zone === 'lagoon') {
-      if (r < 0.45) return 'calm';
-      if (r < 0.78) return 'mist-surge';
+      if (r < 0.4) return 'calm';
+      if (r < 0.68) return 'sea-spray';
+      if (r < 0.86) return 'mist-surge';
       return 'pollen-updraft';
     }
     if (zone === 'cove' || zone === 'seastacks') {
-      if (r < 0.25) return 'calm';
-      if (r < 0.5) return 'ocean-storm';
-      if (r < 0.76) return 'fog-bank';
+      if (r < 0.2) return 'calm';
+      if (r < 0.46) return 'sea-spray';
+      if (r < 0.68) return 'ocean-storm';
+      if (r < 0.86) return 'fog-bank';
       return 'rain-squall';
     }
     if (zone === 'clearing') {
-      if (r < 0.28) return 'calm';
+      if (r < 0.26) return 'calm';
       if (r < 0.52) return 'snow-flurry';
-      if (r < 0.6) return 'blizzard';
-      if (r < 0.82) return 'fog-bank';
+      if (r < 0.62) return 'blizzard';
+      if (r < 0.84) return 'fog-bank';
       return 'heat-lightning';
     }
     if (zone === 'watchers') {
@@ -286,12 +313,12 @@ export class WeatherEngine {
       return 'heat-lightning';
     }
     // Whispering Pines
-    if (r < 0.26) return 'calm';
-    if (r < 0.46) return 'mist-surge';
-    if (r < 0.62) return 'fog-bank';
-    if (r < 0.78) return 'rain-squall';
-    if (r < 0.91) return 'falling-leaves';
-    if (r < 0.97) return 'snow-flurry';
+    if (r < 0.24) return 'calm';
+    if (r < 0.42) return 'mist-surge';
+    if (r < 0.58) return 'fog-bank';
+    if (r < 0.74) return 'rain-squall';
+    if (r < 0.86) return 'falling-leaves';
+    if (r < 0.95) return 'snow-flurry';
     return 'blizzard';
   }
 
@@ -300,14 +327,31 @@ export class WeatherEngine {
     zone: ForestZone,
   ): boolean {
     if (ev === 'calm') return true;
-    if (zone === 'cavern' || zone === 'glacier') return false;
-    if (ev === 'blizzard' || ev === 'snow-flurry') {
+    if (zone === 'cavern') return false;
+    const isArid =
+      zone === 'dunes' || zone === 'canyon' || zone === 'saltflats';
+    const isAlpine =
+      zone === 'peaks' || zone === 'cloudsea' || zone === 'glacier';
+
+    if (ev === 'sandstorm') {
+      return isArid || zone === 'steppe';
+    }
+    if (ev === 'diamond-dust') {
+      return isAlpine;
+    }
+    if (ev === 'sea-spray') {
       return (
-        zone === 'peaks' ||
-        zone === 'cloudsea' ||
-        zone === 'clearing' ||
-        zone === 'pines'
+        zone === 'ocean' ||
+        zone === 'cove' ||
+        zone === 'seastacks' ||
+        zone === 'lagoon'
       );
+    }
+    if (ev === 'ash-fall' || ev === 'volcanic-embers') {
+      return zone === 'caldera';
+    }
+    if (ev === 'blizzard' || ev === 'snow-flurry') {
+      return isAlpine || zone === 'clearing' || zone === 'pines';
     }
     if (ev === 'ocean-storm') {
       return zone === 'ocean' || zone === 'cove' || zone === 'seastacks';
@@ -320,8 +364,17 @@ export class WeatherEngine {
         zone === 'bayou'
       );
     }
-    if (ev === 'volcanic-embers') {
-      return zone === 'caldera';
+    if (ev === 'rain-squall') {
+      return !isArid && !isAlpine && zone !== 'caldera';
+    }
+    if (ev === 'fog-bank' || ev === 'mist-surge') {
+      return !isArid && zone !== 'caldera' && zone !== 'glacier';
+    }
+    if (ev === 'falling-leaves') {
+      return zone === 'birch' || zone === 'pines' || zone === 'watchers';
+    }
+    if (ev === 'pollen-updraft') {
+      return !isArid && !isAlpine && zone !== 'caldera' && zone !== 'ocean';
     }
     return true;
   }
@@ -372,9 +425,21 @@ export class WeatherEngine {
       1 - Math.exp(-delta * 1.4),
     );
 
-    const inCave = zone === 'cavern' || zone === 'glacier';
+    const inCave = zone === 'cavern';
     const oceanStormLevel =
       !inCave && this.currentEvent === 'ocean-storm' ? this.eventIntensity : 0;
+    const seaSprayLevel =
+      !inCave && this.currentEvent === 'sea-spray' ? this.eventIntensity : 0;
+    const sandstormLevel =
+      !inCave && this.currentEvent === 'sandstorm' ? this.eventIntensity : 0;
+    const diamondDustLevel =
+      !inCave && this.currentEvent === 'diamond-dust'
+        ? this.eventIntensity
+        : zone === 'glacier'
+          ? 0.28
+          : 0;
+    const ashLevel =
+      !inCave && this.currentEvent === 'ash-fall' ? this.eventIntensity : 0;
     const monsoonLevel =
       !inCave && this.currentEvent === 'monsoon-shower'
         ? this.eventIntensity
@@ -387,7 +452,10 @@ export class WeatherEngine {
         )
       : 0;
     const stormAmp =
-      1.0 + oceanStormLevel * 1.3 + (zone === 'ocean' ? 0.18 : 0);
+      1.0 +
+      oceanStormLevel * 1.3 +
+      seaSprayLevel * 0.65 +
+      (zone === 'ocean' ? 0.18 : 0);
     const blizzardLevel =
       !inCave && this.currentEvent === 'blizzard' ? this.eventIntensity : 0;
     const snowLevel =
@@ -398,6 +466,23 @@ export class WeatherEngine {
           : zone === 'peaks'
             ? 0.34
             : 0;
+    // Dynamic snow accumulation on trees: builds during snow/blizzard & melts smoothly when clear!
+    const snowTarget = Math.min(
+      0.92,
+      Math.max(
+        snowLevel * 0.85,
+        blizzardLevel * 0.95,
+        zone === 'peaks' || zone === 'glacier' || zone === 'cloudsea'
+          ? 0.78
+          : 0,
+      ),
+    );
+    const accumRate = snowTarget > this.snowAccum ? 0.09 : 0.045;
+    this.snowAccum = THREE.MathUtils.lerp(
+      this.snowAccum,
+      snowTarget,
+      1 - Math.exp(-delta * accumRate),
+    );
     const fogLevel =
       !inCave && this.currentEvent === 'fog-bank'
         ? this.eventIntensity
@@ -430,9 +515,13 @@ export class WeatherEngine {
         windStrength * 2.2 +
         rainLevel * 2.8 +
         blizzardLevel * 9.5 +
+        sandstormLevel * 8.2 +
+        seaSprayLevel * 5.4 +
         (zone === 'peaks' || zone === 'steppe' ? 1.8 : 0);
     const theta = 0.65;
-    const sigma = inCave ? 0.08 : 1.35 + blizzardLevel * 4.5 + rainLevel * 1.4;
+    const sigma = inCave
+      ? 0.08
+      : 1.35 + blizzardLevel * 4.5 + sandstormLevel * 3.8 + rainLevel * 1.4;
     const sqrtDt = Math.sqrt(Math.max(0.001, delta));
     const dWx = (this.rng() + this.rng() - 1.0) * 1.732 * sqrtDt;
     const dWz = (this.rng() + this.rng() - 1.0) * 1.732 * sqrtDt;
@@ -524,24 +613,42 @@ export class WeatherEngine {
       }
     }
 
-    // 4. Update 3D Snow / Blizzard / Tumbling Leaves / Embers / Thermal Pollen (Zero Cubes!)
+    // 4. Update 3D Snow / Blizzard / Sandstorm Silt / Diamond Dust / Ash / Leaves / Embers / Pollen
     const particleActive = Math.max(
       snowLevel,
       blizzardLevel,
+      sandstormLevel,
+      diamondDustLevel,
+      ashLevel,
       pollenLevel,
       leafLevel,
       emberLevel,
     );
     this.flakeMat.uniforms.uOpacity.value = Math.min(
       0.95,
-      particleActive * (blizzardLevel > 0.1 ? 0.96 : 0.82),
+      particleActive *
+        (blizzardLevel > 0.1 || sandstormLevel > 0.1 ? 0.92 : 0.82),
     );
     this.flakeMat.uniforms.uSize.value =
-      blizzardLevel > 0.15 ? 0.21 : snowLevel > 0.15 ? 0.17 : 0.15;
+      blizzardLevel > 0.15
+        ? 0.21
+        : sandstormLevel > 0.15
+          ? 0.18
+          : diamondDustLevel > 0.15
+            ? 0.13
+            : snowLevel > 0.15
+              ? 0.17
+              : 0.15;
 
     if (particleActive > 0.02) {
       const fCol = this.flakeMat.uniforms.uColor.value as THREE.Color;
-      if (
+      if (sandstormLevel > 0.15) {
+        fCol.setHex(0xd8b484); // warm sandstone silt
+      } else if (ashLevel > 0.15) {
+        fCol.setHex(0xa8acb2); // pale charcoal volcanic tephra
+      } else if (diamondDustLevel > 0.15 && snowLevel < 0.35) {
+        fCol.setHex(0xe2f8ff); // glittering ice crystals
+      } else if (
         emberLevel >= snowLevel &&
         emberLevel >= leafLevel &&
         emberLevel >= pollenLevel
@@ -555,10 +662,18 @@ export class WeatherEngine {
         fCol.setHex(0xf4e4a4);
       }
 
+      const isSandstorm = sandstormLevel > 0.15;
+      const isDiamondDust = diamondDustLevel > 0.15 && snowLevel < 0.35;
+      const isAshFall = ashLevel > 0.15;
       const isRising =
-        emberLevel > Math.max(snowLevel, leafLevel) ||
-        pollenLevel > Math.max(snowLevel, leafLevel);
+        !isSandstorm &&
+        !isAshFall &&
+        !isDiamondDust &&
+        (emberLevel > Math.max(snowLevel, leafLevel) ||
+          pollenLevel > Math.max(snowLevel, leafLevel));
       const isTumblingLeaf =
+        !isSandstorm &&
+        !isAshFall &&
         leafLevel > Math.max(snowLevel, emberLevel, pollenLevel);
       const pos = this.flakeGeo.attributes.position as THREE.BufferAttribute;
 
@@ -569,7 +684,28 @@ export class WeatherEngine {
         const ph = this.flakePhases[i];
         const rad = this.flakeRadii[i];
 
-        if (isRising) {
+        if (isSandstorm) {
+          // Bagnold saltation & turbulent silt suspension: rapid horizontal sweep near ground
+          fy += (Math.sin(elapsed * 2.6 + ph) * 0.65 - 0.35) * delta;
+          fx +=
+            (this.windX * 1.45 + Math.sin(elapsed * 3.4 + ph) * 1.2) * delta;
+          fz +=
+            (this.windZ * 1.45 + Math.cos(elapsed * 2.9 + ph) * 1.0) * delta;
+        } else if (isDiamondDust) {
+          // Katabatic ice-crystal shimmer: ultra-gentle suspended drift
+          fy -= (0.22 + 0.18 * Math.sin(elapsed * 1.5 + ph)) * delta;
+          fx +=
+            (this.windX * 0.42 + Math.sin(elapsed * 1.9 + ph) * 0.45) * delta;
+          fz +=
+            (this.windZ * 0.42 + Math.cos(elapsed * 1.6 + ph) * 0.45) * delta;
+        } else if (isAshFall) {
+          // Volcanic tephra settling plume: slow terminal settling + thermal curl
+          fy -= (0.48 + 0.25 * Math.sqrt(rad)) * delta;
+          fx +=
+            (Math.sin(elapsed * 1.4 + ph) * 0.65 + this.windX * 0.3) * delta;
+          fz +=
+            (Math.cos(elapsed * 1.2 + ph) * 0.65 + this.windZ * 0.3) * delta;
+        } else if (isRising) {
           // Buoyant Thermal Convection Plume + OU wind bend
           const riseSpeed = emberLevel > pollenLevel ? 1.25 : 0.58;
           fy += (riseSpeed + 0.35 * Math.sin(ph)) * delta;
@@ -626,14 +762,32 @@ export class WeatherEngine {
       pos.needsUpdate = true;
     }
 
-    // 5. Update 3D Wind-Sheared Rain Squall OR Horizontal Blizzard Wind Streaks
-    const streakIntensity = Math.max(rainLevel, blizzardLevel * 0.85);
+    // 5. Update 3D Wind-Sheared Rain / Blizzard / Horizontal Sandstorm / Sea-Spray Streaks
+    const streakIntensity = Math.max(
+      rainLevel,
+      blizzardLevel * 0.85,
+      sandstormLevel * 0.88,
+      seaSprayLevel * 0.72,
+    );
+    const isSandStreak =
+      sandstormLevel > Math.max(rainLevel, blizzardLevel, seaSprayLevel);
+    const isSprayStreak =
+      seaSprayLevel > Math.max(rainLevel, blizzardLevel, sandstormLevel);
+    const isBlizzardStreak =
+      !isSandStreak && !isSprayStreak && blizzardLevel > rainLevel;
     this.dropMat.opacity =
-      streakIntensity * (blizzardLevel > rainLevel ? 0.64 : 0.54);
-    this.dropMat.color.setHex(blizzardLevel > rainLevel ? 0xe6f4fc : 0xb0d0e0);
+      streakIntensity * (isBlizzardStreak || isSandStreak ? 0.62 : 0.52);
+    this.dropMat.color.setHex(
+      isSandStreak
+        ? 0xd2a874
+        : isSprayStreak
+          ? 0xc8e4f0
+          : isBlizzardStreak
+            ? 0xe6f4fc
+            : 0xb0d0e0,
+    );
 
     if (streakIntensity > 0.02) {
-      const isBlizzardStreak = blizzardLevel > rainLevel;
       const pos = this.dropGeo.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < this.dropCount; i++) {
         let rx = this.dropSeeds[i * 3];
@@ -643,11 +797,22 @@ export class WeatherEngine {
         // Logarithmic wind-shear profile: u(y) = (u* / k) * ln((y + 1) / z0)
         const relY = Math.max(0.2, ry - (cameraPos.y - 2.5));
         const logProfile = Math.log(1 + relY * 1.45);
-        const shearX =
-          this.windX * logProfile * (isBlizzardStreak ? 1.4 : 0.65);
-        const shearZ =
-          this.windZ * logProfile * (isBlizzardStreak ? 1.4 : 0.65);
-        const vTerm = isBlizzardStreak ? -4.8 : -16.5;
+        const shearMult = isSandStreak
+          ? 1.75
+          : isSprayStreak
+            ? 1.35
+            : isBlizzardStreak
+              ? 1.4
+              : 0.65;
+        const shearX = this.windX * logProfile * shearMult;
+        const shearZ = this.windZ * logProfile * shearMult;
+        const vTerm = isSandStreak
+          ? -1.4
+          : isSprayStreak
+            ? -2.8
+            : isBlizzardStreak
+              ? -4.8
+              : -16.5;
 
         rx += shearX * delta;
         ry += vTerm * delta;
@@ -660,7 +825,9 @@ export class WeatherEngine {
         ) {
           ry =
             cameraPos.y +
-            (isBlizzardStreak ? 2 + this.rng() * 11 : 12 + this.rng() * 3);
+            (isBlizzardStreak || isSandStreak || isSprayStreak
+              ? 1 + this.rng() * 11
+              : 12 + this.rng() * 3);
           rx = cameraPos.x + (this.rng() - 0.5) * 32;
           rz = cameraPos.z + (this.rng() - 0.5) * 32;
         }
@@ -669,7 +836,8 @@ export class WeatherEngine {
         this.dropSeeds[i * 3 + 1] = ry;
         this.dropSeeds[i * 3 + 2] = rz;
 
-        const streakDt = isBlizzardStreak ? 0.075 : 0.045;
+        const streakDt =
+          isBlizzardStreak || isSandStreak || isSprayStreak ? 0.075 : 0.045;
         pos.setXYZ(i * 2, rx, ry, rz);
         pos.setXYZ(
           i * 2 + 1,
@@ -684,19 +852,27 @@ export class WeatherEngine {
     let activeFormulaLabel: string | null = null;
     if (this.lightningFlash > 0.05 || this.currentEvent === 'heat-lightning') {
       activeFormulaLabel = 'HEAT LIGHTNING · I(t) = Σ Aₖ·exp(−(t−tₖ)/τₖ)';
+    } else if (sandstormLevel > 0.15) {
+      activeFormulaLabel = 'BAGNOLD SALTATION · q = C(ρ/g)(u*−u*t)u*²';
+    } else if (diamondDustLevel > 0.15 && snowLevel < 0.35) {
+      activeFormulaLabel = 'KATABATIC SPINDRIFT · u_k = √(g′h·sinα/C_d)';
+    } else if (seaSprayLevel > 0.15) {
+      activeFormulaLabel = 'WHITECAP SPRAY · dF/dr ∝ U₁₀^3.41';
+    } else if (ashLevel > 0.15) {
+      activeFormulaLabel = 'TEPHRA SETTLING · w_s = √(4gdρ_p/3C_dρ_a)';
     } else if (oceanStormLevel > 0.15) {
       activeFormulaLabel =
         'JONSWAP STORM · η(x,t) = Σ Aᵢ·cos(kᵢx−ωᵢt), ω=√(gk)';
     } else if (monsoonLevel > 0.15) {
       activeFormulaLabel = 'MONSOON SQUALL · v(y) = u*·ln(y/z₀) + v_term';
     } else if (blizzardLevel > 0.12) {
-      activeFormulaLabel = 'BLIZZARD SHEAR · u(y) = (u*/κ)·ln(y/z₀) + dW';
+      activeFormulaLabel = `BLIZZARD SHEAR · u(y) = (u*/κ)ln(y/z₀)  [snow=${(this.snowAccum * 100).toFixed(0)}%]`;
     } else if (fogLevel > 0.15) {
       activeFormulaLabel = 'BEER-LAMBERT FOG · τ(y) = σ₀·exp(−β(y−y₀))';
     } else if (rainLevel > 0.15) {
       activeFormulaLabel = 'LOG WIND SHEAR · v(y) = u*·ln(y/z₀)';
     } else if (snowLevel > 0.15) {
-      activeFormulaLabel = 'STOKES FLURRY · vₜ ∝ r¹ᐟ², x = A·sin(ωt)+curl';
+      activeFormulaLabel = `STOKES FLURRY · vₜ ∝ r¹ᐟ²  [canopy snow=${(this.snowAccum * 100).toFixed(0)}%]`;
     } else if (leafLevel > 0.15) {
       activeFormulaLabel = 'TUMBLING FLUTTER · θ̈ + γθ̇ + ω²sin(θ) = F_L';
     } else if (mistSurge > 0.15) {
@@ -713,6 +889,11 @@ export class WeatherEngine {
       rainLevel,
       snowLevel,
       blizzardLevel,
+      sandstormLevel,
+      diamondDustLevel,
+      seaSprayLevel,
+      ashLevel,
+      snowAccum: this.snowAccum,
       fogLevel,
       mistSurge,
       pollenLevel,
