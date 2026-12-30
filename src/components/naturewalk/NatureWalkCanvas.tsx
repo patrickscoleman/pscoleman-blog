@@ -371,25 +371,24 @@ export function NatureWalkCanvas() {
   const soundWidth = Math.max(compact ? 34 : 0, (soundLabel.length + 1) * cell);
   const mapWidth = Math.max(compact ? 42 : 0, (mapLabel.length + 1) * cell);
 
-  // Clean functional order: [ MAP ] [ SOUND ] [ INFO ] [ FULL ] [ ART ]
-  const exitCenterFromRight = (marginCells + exitLabel.length * 0.5) * cell;
-  const fullCenterFromRight = zenFullscreen
-    ? (marginCells + fullLabel.length * 0.5) * cell
-    : (marginCells + exitLabel.length + gapCells + fullLabel.length * 0.5) *
-      cell;
+  // Clean functional order with [ FULL ] / [+] pinned at the far top-right corner:
+  // [ MAP ] [ SOUND ] [ INFO ] [ ART ] [ FULL ]
+  const fullCenterFromRight = (marginCells + fullLabel.length * 0.5) * cell;
+  const exitCenterFromRight =
+    (marginCells + fullLabel.length + gapCells + exitLabel.length * 0.5) * cell;
   const infoCenterFromRight =
     (marginCells +
-      exitLabel.length +
-      gapCells +
       fullLabel.length +
+      gapCells +
+      exitLabel.length +
       gapCells +
       infoLabel.length * 0.5) *
     cell;
   const soundCenterFromRight =
     (marginCells +
-      exitLabel.length +
-      gapCells +
       fullLabel.length +
+      gapCells +
+      exitLabel.length +
       gapCells +
       infoLabel.length +
       gapCells +
@@ -397,9 +396,9 @@ export function NatureWalkCanvas() {
     cell;
   const mapCenterFromRight =
     (marginCells +
-      exitLabel.length +
-      gapCells +
       fullLabel.length +
+      gapCells +
+      exitLabel.length +
       gapCells +
       infoLabel.length +
       gapCells +
@@ -408,15 +407,13 @@ export function NatureWalkCanvas() {
       mapLabel.length * 0.5) *
     cell;
 
-  const exitRight = Math.max(2, exitCenterFromRight - exitWidth * 0.5);
-  const fullRight = zenFullscreen
-    ? Math.max(2, fullCenterFromRight - fullWidth * 0.5)
-    : Math.max(
-        exitRight + exitWidth + 1,
-        fullCenterFromRight - fullWidth * 0.5,
-      );
-  const infoRight = Math.max(
+  const fullRight = Math.max(2, fullCenterFromRight - fullWidth * 0.5);
+  const exitRight = Math.max(
     fullRight + fullWidth + 1,
+    exitCenterFromRight - exitWidth * 0.5,
+  );
+  const infoRight = Math.max(
+    exitRight + exitWidth + 1,
     infoCenterFromRight - infoWidth * 0.5,
   );
   const soundRight = Math.max(
@@ -426,6 +423,11 @@ export function NatureWalkCanvas() {
   const mapRight = Math.max(
     soundRight + soundWidth + 1,
     mapCenterFromRight - mapWidth * 0.5,
+  );
+  // Pre-entry [ ART ] button sits at the far top-right corner
+  const entryExitRight = Math.max(
+    2,
+    (marginCells + exitLabel.length * 0.5) * cell - exitWidth * 0.5,
   );
 
   // Exact pixel-aligned invisible accessible hitboxes over WebGL ASCII threshold cells
@@ -476,7 +478,7 @@ export function NatureWalkCanvas() {
             onBlur={() => engineRef.current?.setHudHover(null)}
             style={{
               top: `${hitTop}px`,
-              right: `${exitRight}px`,
+              right: `${entryExitRight}px`,
               width: `${exitWidth}px`,
               height: `${hitHeight}px`,
             }}

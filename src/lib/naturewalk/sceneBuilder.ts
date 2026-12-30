@@ -36,6 +36,7 @@ import {
   createGiantFungiGeometry,
   createGnarledJuniperTree,
   createGnarledLiveOakTree,
+  createHeadlandCragGeometry,
   createJungleButtressTree,
   createLavenderSpikeGeometry,
   createLichtenbergVeinGeometry,
@@ -54,6 +55,7 @@ import {
   createRuinsWallGeometry,
   createSaguaroGeometry,
   createSakuraTree,
+  createSeaArchGeometry,
   createSeaFanCoralGeometry,
   createSeaStackGeometry,
   createSilverBirchTree,
@@ -2007,25 +2009,83 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   );
   scene.add(ruinsAltarMesh);
 
-  // Tidal Sea Stacks wave-cut coastal notch basalt pillars
-  const seaStackGeo = track(createSeaStackGeometry(677));
+  // Spray-Swept Headlands: 3 solid, high-contrast coastal rock formations (Sea Stacks, Sea Arches, Tilted Crags)
   const seaStackMat = track(
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 }),
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84 }),
   );
-  const seaStackMesh = new THREE.InstancedMesh(seaStackGeo, seaStackMat, 14);
-  for (let i = 0; i < 14; i++) {
+  const seaStackGeoA = track(createSeaStackGeometry(677));
+  const seaStackGeoB = track(createSeaStackGeometry(681));
+  const seaArchGeo = track(createSeaArchGeometry(689));
+  const headlandCragGeo = track(createHeadlandCragGeometry(697));
+
+  const seaStackMeshA = new THREE.InstancedMesh(seaStackGeoA, seaStackMat, 7);
+  const seaStackMeshB = new THREE.InstancedMesh(seaStackGeoB, seaStackMat, 6);
+  const seaArchMesh = new THREE.InstancedMesh(seaArchGeo, seaStackMat, 4);
+  const headlandCragMesh = new THREE.InstancedMesh(
+    headlandCragGeo,
+    seaStackMat,
+    12,
+  );
+
+  for (let i = 0; i < 7; i++) {
     const a = rng() * Math.PI * 2;
-    const r = 6 + rng() * 18;
+    const r = 7 + rng() * 18;
     const sx = pathData.seaStacksCenter.x + Math.cos(a) * r;
     const sz = pathData.seaStacksCenter.z + Math.sin(a) * r;
-    dummy.position.set(sx, pathData.seaStacksCenter.y - 2.5, sz);
-    dummy.scale.set(0.7 + rng() * 0.9, 0.7 + rng() * 1.1, 0.7 + rng() * 0.9);
+    dummy.position.set(sx, pathData.seaStacksCenter.y - 2.2, sz);
+    dummy.scale.set(0.75 + rng() * 0.8, 0.75 + rng() * 1.0, 0.75 + rng() * 0.8);
     dummy.rotation.set(0, rng() * Math.PI * 2, 0);
     dummy.updateMatrix();
-    seaStackMesh.setMatrixAt(i, dummy.matrix);
+    seaStackMeshA.setMatrixAt(i, dummy.matrix);
   }
-  seaStackMesh.instanceMatrix.needsUpdate = true;
-  scene.add(seaStackMesh);
+  for (let i = 0; i < 6; i++) {
+    const a = rng() * Math.PI * 2;
+    const r = 8 + rng() * 19;
+    const sx = pathData.seaStacksCenter.x + Math.cos(a) * r;
+    const sz = pathData.seaStacksCenter.z + Math.sin(a) * r;
+    dummy.position.set(sx, pathData.seaStacksCenter.y - 2.2, sz);
+    dummy.scale.set(
+      0.7 + rng() * 0.85,
+      0.65 + rng() * 0.95,
+      0.7 + rng() * 0.85,
+    );
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    seaStackMeshB.setMatrixAt(i, dummy.matrix);
+  }
+  for (let i = 0; i < 4; i++) {
+    const pt = pathData.curve.getPointAt(zoneT('seastacks', 0.16 + i * 0.22));
+    const tang = pathData.curve
+      .getTangentAt(zoneT('seastacks', 0.16 + i * 0.22))
+      .normalize();
+    const side = i % 2 === 0 ? -1 : 1;
+    const sx = pt.x - tang.z * side * (9.5 + rng() * 5.5);
+    const sz = pt.z + tang.x * side * (9.5 + rng() * 5.5);
+    dummy.position.set(sx, pathData.getTerrainHeight(sx, sz) - 1.2, sz);
+    dummy.scale.setScalar(0.85 + rng() * 0.45);
+    dummy.rotation.set(0, rng() * Math.PI, 0);
+    dummy.updateMatrix();
+    seaArchMesh.setMatrixAt(i, dummy.matrix);
+  }
+  for (let i = 0; i < 12; i++) {
+    const pt = pathData.curve.getPointAt(
+      zoneT('seastacks', 0.05 + rng() * 0.9),
+    );
+    const a = rng() * Math.PI * 2;
+    const r = 5.5 + rng() * 17;
+    const sx = pt.x + Math.cos(a) * r;
+    const sz = pt.z + Math.sin(a) * r;
+    dummy.position.set(sx, pathData.getTerrainHeight(sx, sz) - 0.8, sz);
+    dummy.scale.setScalar(0.75 + rng() * 0.75);
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    headlandCragMesh.setMatrixAt(i, dummy.matrix);
+  }
+  seaStackMeshA.instanceMatrix.needsUpdate = true;
+  seaStackMeshB.instanceMatrix.needsUpdate = true;
+  seaArchMesh.instanceMatrix.needsUpdate = true;
+  headlandCragMesh.instanceMatrix.needsUpdate = true;
+  scene.add(seaStackMeshA, seaStackMeshB, seaArchMesh, headlandCragMesh);
 
   // --- LONELY HORIZON CAMPFIRE BEACON (Whispering Steppe, Zone 8) ---
   const beaconPos = pathData.steppeCenter

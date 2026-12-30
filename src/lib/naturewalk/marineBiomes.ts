@@ -735,13 +735,13 @@ export function createMarineWildlifeSystem(
   const manta = new THREE.Mesh(mantaGeo, mantaMat);
   group.add(manta);
 
-  // Massive Humpback Whale Breach Splash Plume (48 ballistic sea-spray droplets) + Lingering GLSL Sea-Froth Boil!
-  const WHALE_SPRAY_COUNT = 48;
-  const sprayGeo = new THREE.IcosahedronGeometry(0.24, 0);
+  // Massive Humpback Whale Breach Splash Plume (110 fine air-dragged sea-spray droplets) + Lingering GLSL Sea-Froth Boil!
+  const WHALE_SPRAY_COUNT = 110;
+  const sprayGeo = new THREE.IcosahedronGeometry(0.095, 0);
   const sprayMat = new THREE.MeshBasicMaterial({
     color: 0xeaf8ff,
     transparent: true,
-    opacity: 0.92,
+    opacity: 0.88,
   });
   const whaleSprayMesh = new THREE.InstancedMesh(
     sprayGeo,
@@ -916,18 +916,20 @@ export function createMarineWildlifeSystem(
         whaleSprayMesh.visible = !sprayDone;
         if (!sprayDone) {
           const st = whaleSplashAge;
-          const g = 9.2;
+          const g = 9.0;
+          const dragK = 0.65;
+          const dragPos = (1 - Math.exp(-dragK * st)) / dragK;
           const fadeScale = Math.max(0.01, 1 - st / 2.4);
           for (let i = 0; i < WHALE_SPRAY_COUNT; i++) {
             const sd = spraySeeds[i];
-            const px = whaleSplashPos.x + sd.ox + sd.vx * st;
+            const px = whaleSplashPos.x + sd.ox + sd.vx * dragPos;
             const py = Math.max(
-              whaleSplashPos.y - 0.3,
+              whaleSplashPos.y - 0.25,
               whaleSplashPos.y + sd.vy * st - 0.5 * g * st * st,
             );
-            const pz = whaleSplashPos.z + sd.oz + sd.vz * st;
+            const pz = whaleSplashPos.z + sd.oz + sd.vz * dragPos;
             sprayDummy.position.set(px, py, pz);
-            sprayDummy.scale.setScalar(sd.size * (0.45 + fadeScale * 0.95));
+            sprayDummy.scale.setScalar(sd.size * (0.4 + fadeScale * 0.72));
             sprayDummy.updateMatrix();
             whaleSprayMesh.setMatrixAt(i, sprayDummy.matrix);
           }
