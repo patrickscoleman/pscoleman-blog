@@ -574,10 +574,10 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   const posAttr = terrainGeo.attributes.position;
   const colors = new Float32Array(posAttr.count * 3);
 
-  const cPinesMoss = new THREE.Color(0x36663d);
-  const cPinesTrail = new THREE.Color(0x9a8462);
-  const cStonesGrass = new THREE.Color(0x4a6658);
-  const cDownsMeadow = new THREE.Color(0x4e8648);
+  const cPinesMoss = new THREE.Color(0x2b5c44);
+  const cPinesTrail = new THREE.Color(0xc4a87c);
+  const cStonesGrass = new THREE.Color(0x42665e);
+  const cDownsMeadow = new THREE.Color(0x4c8c4c);
   const cSnow = new THREE.Color(0xd2e6f4);
   const cSnowTrail = new THREE.Color(0x88a4b8);
   const cGlacierIce = new THREE.Color(0x3c84a8);

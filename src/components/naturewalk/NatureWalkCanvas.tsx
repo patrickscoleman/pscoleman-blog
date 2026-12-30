@@ -38,6 +38,7 @@ const INITIAL_HUD: ForestHudState = {
 
 export function NatureWalkCanvas() {
   const router = useRouter();
+  const stageRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<ForestEngine | null>(null);
 
@@ -55,6 +56,7 @@ export function NatureWalkCanvas() {
 
   const [hud, setHud] = useState<ForestHudState>(INITIAL_HUD);
   const [mapOpen, setMapOpen] = useState(false);
+  const [zenFullscreen, setZenFullscreen] = useState(false);
   const [mapSeed, setMapSeed] = useState(1);
   const [safeTopPx, setSafeTopPx] = useState(0);
 
@@ -104,6 +106,69 @@ export function NatureWalkCanvas() {
       engineRef.current?.setHudHover(null);
     }
   }, [mapOpen]);
+
+  useEffect(() => {
+    engineRef.current?.setZenFullscreen(zenFullscreen);
+  }, [zenFullscreen]);
+
+  // Keep Zen Fullscreen state synced if the user exits native OS fullscreen via browser gesture/Esc
+  useEffect(() => {
+    const onFsChange = () => {
+      const fsEl =
+        document.fullscreenElement ||
+        (document as Document & { webkitFullscreenElement?: Element })
+          .webkitFullscreenElement;
+      if (!fsEl) {
+        setZenFullscreen(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+    };
+  }, []);
+
+  const handleToggleFullscreen = useCallback((e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    engineRef.current?.unlockAudio();
+    setZenFullscreen((prev) => {
+      const next = !prev;
+      const el = stageRef.current as
+        | (HTMLElement & {
+            webkitRequestFullscreen?: () => Promise<void> | void;
+          })
+        | null;
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element;
+        webkitExitFullscreen?: () => Promise<void> | void;
+      };
+      if (next) {
+        if (el?.requestFullscreen) {
+          el.requestFullscreen().catch(() => {});
+        } else if (el?.webkitRequestFullscreen) {
+          try {
+            el.webkitRequestFullscreen();
+          } catch {
+            // iOS Safari falls back smoothly to Zen Fullscreen
+          }
+        }
+        window.scrollTo(0, 1);
+      } else {
+        if (doc.fullscreenElement && doc.exitFullscreen) {
+          doc.exitFullscreen().catch(() => {});
+        } else if (doc.webkitFullscreenElement && doc.webkitExitFullscreen) {
+          try {
+            doc.webkitExitFullscreen();
+          } catch {
+            // ignore
+          }
+        }
+      }
+      return next;
+    });
+  }, []);
 
   const handleTogglePlay = useCallback(() => {
     if (mapOpen) return;
@@ -155,11 +220,15 @@ export function NatureWalkCanvas() {
         handleToggleMap();
       } else if (e.key === 'm' || e.key === 'M') {
         engineRef.current?.toggleSound();
+      } else if (e.key === 'f' || e.key === 'F') {
+        handleToggleFullscreen();
       } else if (e.key === 'n' || e.key === 'N') {
         engineRef.current?.mutateWorld();
       } else if (e.key === 'Escape') {
         if (mapOpen) {
           setMapOpen(false);
+        } else if (zenFullscreen) {
+          handleToggleFullscreen();
         } else {
           router.push('/art');
         }
@@ -167,7 +236,7 @@ export function NatureWalkCanvas() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleToggleMap, mapOpen, router]);
+  }, [handleToggleFullscreen, handleToggleMap, mapOpen, router, zenFullscreen]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (mapOpen) return;
@@ -232,41 +301,61 @@ export function NatureWalkCanvas() {
     }
   };
 
-  // Exact pixel-centered accessible hit-targets aligned over WebGL ASCII [ MAP ], [ SOUND ], [ ART ]
+  // Exact pixel-centered accessible hit-targets aligned over WebGL ASCII [ MAP ], [ SOUND ], [ FULL ], [ ART ]
   const cell = hud.hudCellCss || HUD_CELL_CSS_DESKTOP;
   const compact = hud.isCompact;
   const marginCells = compact ? 1 : 2;
   const gapCells = 2;
-  const { mapLabel, soundLabel, exitLabel } = HudGrid.getButtonLabels(
-    mapOpen,
-    hud.soundEnabled,
-    hud.soundActive,
-    compact,
-  );
+  const { mapLabel, soundLabel, fullLabel, exitLabel } =
+    HudGrid.getButtonLabels(
+      mapOpen,
+      hud.soundEnabled,
+      hud.soundActive,
+      compact,
+      zenFullscreen,
+    );
 
-  // Exact visual cell center of each button measured from the right edge (matches HudGrid!)
+  const hitTop = Math.max(0, safeTopPx + cell * 0.2);
+  const hitHeight = compact ? 44 : Math.max(28, cell * 2.6);
+
+  const exitWidth = Math.max(compact ? 42 : 0, (exitLabel.length + 1) * cell);
+  const fullWidth = Math.max(compact ? 38 : 0, (fullLabel.length + 1) * cell);
+  const soundWidth = Math.max(compact ? 38 : 0, (soundLabel.length + 1) * cell);
+  const mapWidth = Math.max(compact ? 44 : 0, (mapLabel.length + 1) * cell);
+
   const exitCenterFromRight = (marginCells + exitLabel.length * 0.5) * cell;
+  const fullCenterFromRight = zenFullscreen
+    ? (marginCells + fullLabel.length * 0.5) * cell
+    : (marginCells + exitLabel.length + gapCells + fullLabel.length * 0.5) *
+      cell;
   const soundCenterFromRight =
-    (marginCells + exitLabel.length + gapCells + soundLabel.length * 0.5) *
+    (marginCells +
+      exitLabel.length +
+      gapCells +
+      fullLabel.length +
+      gapCells +
+      soundLabel.length * 0.5) *
     cell;
   const mapCenterFromRight =
     (marginCells +
       exitLabel.length +
+      gapCells +
+      fullLabel.length +
       gapCells +
       soundLabel.length +
       gapCells +
       mapLabel.length * 0.5) *
     cell;
 
-  const hitTop = Math.max(0, safeTopPx + cell * 0.2);
-  const hitHeight = compact ? 44 : Math.max(28, cell * 2.6);
-  const exitWidth = Math.max(compact ? 42 : 0, (exitLabel.length + 1) * cell);
-  const soundWidth = Math.max(compact ? 38 : 0, (soundLabel.length + 1) * cell);
-  const mapWidth = Math.max(compact ? 44 : 0, (mapLabel.length + 1) * cell);
-
   const exitRight = Math.max(2, exitCenterFromRight - exitWidth * 0.5);
+  const fullRight = zenFullscreen
+    ? Math.max(2, fullCenterFromRight - fullWidth * 0.5)
+    : Math.max(
+        exitRight + exitWidth + 2,
+        fullCenterFromRight - fullWidth * 0.5,
+      );
   const soundRight = Math.max(
-    exitRight + exitWidth + 2,
+    fullRight + fullWidth + 2,
     soundCenterFromRight - soundWidth * 0.5,
   );
   const mapRight = Math.max(
@@ -276,6 +365,7 @@ export function NatureWalkCanvas() {
 
   return (
     <main
+      ref={stageRef}
       id="main-content"
       tabIndex={-1}
       onPointerDown={handlePointerDown}
@@ -297,65 +387,91 @@ export function NatureWalkCanvas() {
     >
       <canvas ref={canvasRef} className="nw-canvas" />
 
-      <button
-        type="button"
-        aria-label={mapOpen ? 'Close Map' : 'Open Map'}
-        onClick={handleToggleMap}
-        onPointerDown={(e) => e.stopPropagation()}
-        onMouseEnter={() => engineRef.current?.setHudHover('map')}
-        onMouseLeave={() => engineRef.current?.setHudHover(null)}
-        onFocus={() => engineRef.current?.setHudHover('map')}
-        onBlur={() => engineRef.current?.setHudHover(null)}
-        style={{
-          top: `${hitTop}px`,
-          right: `${mapRight}px`,
-          width: `${mapWidth}px`,
-          height: `${hitHeight}px`,
-        }}
-        className="nw-hitbox"
-      >
-        {mapLabel}
-      </button>
+      {!zenFullscreen && (
+        <>
+          <button
+            type="button"
+            aria-label={mapOpen ? 'Close Map' : 'Open Map'}
+            onClick={handleToggleMap}
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseEnter={() => engineRef.current?.setHudHover('map')}
+            onMouseLeave={() => engineRef.current?.setHudHover(null)}
+            onFocus={() => engineRef.current?.setHudHover('map')}
+            onBlur={() => engineRef.current?.setHudHover(null)}
+            style={{
+              top: `${hitTop}px`,
+              right: `${mapRight}px`,
+              width: `${mapWidth}px`,
+              height: `${hitHeight}px`,
+            }}
+            className="nw-hitbox"
+          >
+            {mapLabel}
+          </button>
+
+          <button
+            type="button"
+            aria-label={hud.soundEnabled ? 'Mute Sound' : 'Enable Sound'}
+            onClick={handleToggleSound}
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseEnter={() => engineRef.current?.setHudHover('sound')}
+            onMouseLeave={() => engineRef.current?.setHudHover(null)}
+            onFocus={() => engineRef.current?.setHudHover('sound')}
+            onBlur={() => engineRef.current?.setHudHover(null)}
+            style={{
+              top: `${hitTop}px`,
+              right: `${soundRight}px`,
+              width: `${soundWidth}px`,
+              height: `${hitHeight}px`,
+            }}
+            className="nw-hitbox"
+          >
+            {soundLabel}
+          </button>
+        </>
+      )}
 
       <button
         type="button"
-        aria-label={hud.soundEnabled ? 'Mute Sound' : 'Enable Sound'}
-        onClick={handleToggleSound}
+        aria-label={zenFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+        onClick={handleToggleFullscreen}
         onPointerDown={(e) => e.stopPropagation()}
-        onMouseEnter={() => engineRef.current?.setHudHover('sound')}
+        onMouseEnter={() => engineRef.current?.setHudHover('full')}
         onMouseLeave={() => engineRef.current?.setHudHover(null)}
-        onFocus={() => engineRef.current?.setHudHover('sound')}
+        onFocus={() => engineRef.current?.setHudHover('full')}
         onBlur={() => engineRef.current?.setHudHover(null)}
         style={{
           top: `${hitTop}px`,
-          right: `${soundRight}px`,
-          width: `${soundWidth}px`,
+          right: `${fullRight}px`,
+          width: `${fullWidth}px`,
           height: `${hitHeight}px`,
         }}
         className="nw-hitbox"
       >
-        {soundLabel}
+        {fullLabel}
       </button>
 
-      <button
-        type="button"
-        aria-label="Back to Art index"
-        onClick={handleExitToArt}
-        onPointerDown={(e) => e.stopPropagation()}
-        onMouseEnter={() => engineRef.current?.setHudHover('exit')}
-        onMouseLeave={() => engineRef.current?.setHudHover(null)}
-        onFocus={() => engineRef.current?.setHudHover('exit')}
-        onBlur={() => engineRef.current?.setHudHover(null)}
-        style={{
-          top: `${hitTop}px`,
-          right: `${exitRight}px`,
-          width: `${exitWidth}px`,
-          height: `${hitHeight}px`,
-        }}
-        className="nw-hitbox"
-      >
-        {exitLabel}
-      </button>
+      {!zenFullscreen && (
+        <button
+          type="button"
+          aria-label="Back to Art index"
+          onClick={handleExitToArt}
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseEnter={() => engineRef.current?.setHudHover('exit')}
+          onMouseLeave={() => engineRef.current?.setHudHover(null)}
+          onFocus={() => engineRef.current?.setHudHover('exit')}
+          onBlur={() => engineRef.current?.setHudHover(null)}
+          style={{
+            top: `${hitTop}px`,
+            right: `${exitRight}px`,
+            width: `${exitWidth}px`,
+            height: `${hitHeight}px`,
+          }}
+          className="nw-hitbox"
+        >
+          {exitLabel}
+        </button>
+      )}
 
       <ProceduralMapModal
         open={mapOpen}

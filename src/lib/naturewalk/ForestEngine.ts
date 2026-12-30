@@ -157,6 +157,7 @@ export class ForestEngine {
   ];
   private hudHover: HudHoverTarget = null;
   private mapOpen = false;
+  private zenFullscreen = false;
   private showInitialHint = true;
   private isCompact = false;
   private isMobileGpu = false;
@@ -243,13 +244,20 @@ export class ForestEngine {
     this.camera = new THREE.PerspectiveCamera(62, width / height, 0.15, 520);
 
     // 60 FPS Overhaul: render 3D scene & temporal blend at 0.5x CSS resolution (8x-16x fewer fragments on Retina!)
-    const rtW = Math.max(2, Math.floor(width * 0.5));
-    const rtH = Math.max(2, Math.floor(height * 0.5));
+    const rtW = Math.max(2, Math.floor(width * 0.55));
+    const rtH = Math.max(2, Math.floor(height * 0.55));
     const rtOpts: THREE.RenderTargetOptions = {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
     };
-    this.sceneRT = new THREE.WebGLRenderTarget(rtW, rtH, rtOpts);
+    const sceneDepthTex = new THREE.DepthTexture(rtW, rtH);
+    sceneDepthTex.type = THREE.UnsignedIntType;
+    sceneDepthTex.minFilter = THREE.NearestFilter;
+    sceneDepthTex.magFilter = THREE.NearestFilter;
+    this.sceneRT = new THREE.WebGLRenderTarget(rtW, rtH, {
+      ...rtOpts,
+      depthTexture: sceneDepthTex,
+    });
     this.temporalRTA = new THREE.WebGLRenderTarget(rtW, rtH, rtOpts);
     this.temporalRTB = new THREE.WebGLRenderTarget(rtW, rtH, rtOpts);
 
@@ -287,6 +295,7 @@ export class ForestEngine {
     this.postScene = new THREE.Scene();
     this.postMaterial = createAsciiPostMaterial(
       this.temporalRTB.texture,
+      this.sceneRT.depthTexture as THREE.Texture,
       this.glyphAtlas,
       this.wordField.texture,
       this.hudGrid.texture,
@@ -380,6 +389,10 @@ export class ForestEngine {
 
   setMapOpen(open: boolean) {
     this.mapOpen = open;
+  }
+
+  setZenFullscreen(zen: boolean) {
+    this.zenFullscreen = zen;
   }
 
   setShowInitialHint(show: boolean) {
@@ -1152,6 +1165,7 @@ export class ForestEngine {
     this.hudGrid.update({
       isPlaying: this.isPlaying,
       mapOpen: this.mapOpen,
+      zenFullscreen: this.zenFullscreen,
       compact: this.isCompact,
       topRowOffset,
       zoneLabel: getProceduralZoneName(zone.id, this.nameSeed),

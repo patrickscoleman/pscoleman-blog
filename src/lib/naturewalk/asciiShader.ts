@@ -218,6 +218,7 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
   precision highp float;
 
   uniform sampler2D tScene;
+  uniform sampler2D tDepth;
   uniform sampler2D tGlyphs;
   uniform sampler2D tWords;
   uniform sampler2D tHud;
@@ -227,6 +228,8 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
   uniform vec2 uHudGridSize;
   uniform vec2 uMouse;
   uniform float uTime;
+  uniform float uCamNear;
+  uniform float uCamFar;
   uniform float uCellSize;
   uniform float uHudCellSize;
   uniform float uTension;
@@ -327,6 +330,11 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     vec2 uvInCell = vec2(cellUv.x, 1.0 - cellUv.y);
     vec2 atlasUv = (vec2(col, row) + uvInCell) / vec2(cols, rows);
     return texture2D(tGlyphs, atlasUv).r;
+  }
+
+  float linearizeDepth(float d) {
+    float z = d * 2.0 - 1.0;
+    return (2.0 * uCamNear * uCamFar) / max(0.0001, uCamFar + uCamNear - z * (uCamFar - uCamNear));
   }
 
   vec3 gradeOrganicColor(vec3 rgb, float targetLum) {
@@ -478,13 +486,28 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     }
     sampleUv = clamp(sampleUv, 0.002, 0.998);
 
-    // 4-tap directional sampling on the temporally smoothed scene
+    // 4-tap directional sampling on the temporally smoothed scene + hardware depth silhouette buffer
     vec2 tap = (cellSize * 0.36) / uResolution;
     vec3 sL = texture2D(tScene, clamp(sampleUv + vec2(-tap.x, 0.0), 0.001, 0.999)).rgb;
     vec3 sR = texture2D(tScene, clamp(sampleUv + vec2( tap.x, 0.0), 0.001, 0.999)).rgb;
     vec3 sD = texture2D(tScene, clamp(sampleUv + vec2(0.0, -tap.y), 0.001, 0.999)).rgb;
     vec3 sU = texture2D(tScene, clamp(sampleUv + vec2(0.0,  tap.y), 0.001, 0.999)).rgb;
     vec3 sceneRgb = (sL + sR + sD + sU) * 0.25;
+
+    // Zero-cost hardware DepthTexture silhouette & linear distance sampling
+    vec2 dTap = (cellSize * 0.65) / uResolution;
+    float dC = linearizeDepth(texture2D(tDepth, sampleUv).r);
+    float dL = linearizeDepth(texture2D(tDepth, clamp(sampleUv + vec2(-dTap.x, 0.0), 0.001, 0.999)).r);
+    float dR = linearizeDepth(texture2D(tDepth, clamp(sampleUv + vec2( dTap.x, 0.0), 0.001, 0.999)).r);
+    float dD = linearizeDepth(texture2D(tDepth, clamp(sampleUv + vec2(0.0, -dTap.y), 0.001, 0.999)).r);
+    float dU = linearizeDepth(texture2D(tDepth, clamp(sampleUv + vec2(0.0,  dTap.y), 0.001, 0.999)).r);
+    float minNeighborD = min(min(dL, dR), min(dD, dU));
+    float dGx = (dR - dL) / max(1.8, dC);
+    float dGy = (dU - dD) / max(1.8, dC);
+    float depthEdge = length(vec2(dGx, dGy));
+    float isNearSide = step(dC, minNeighborD + max(0.35, dC * 0.08));
+    float silhouette = smoothstep(0.16, 0.55, depthEdge) * step(dC, 125.0);
+    float normDepth = clamp((dC - 2.0) / 115.0, 0.0, 1.0);
 
     float lL = dot(sL, vec3(0.299, 0.587, 0.114));
     float lR = dot(sR, vec3(0.299, 0.587, 0.114));
@@ -544,7 +567,10 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
       inkShift = (sweep - 0.55) * 0.28 * uInkBleed;
     }
     float cellJitter = (hash12(rawCell) - 0.5) * 0.09;
-    float ditheredLum = clamp(nocturnalLum + bayerCell * 0.28 + cellJitter + inkShift, 0.0, 1.0);
+    // Depth-based atmospheric perspective + crisp near-side silhouette rim lift vs far-side dark micro-halo
+    float depthWeight = mix(1.07, 0.78, smoothstep(0.24, 0.90, normDepth));
+    float rimContrast = silhouette * (isNearSide > 0.5 ? 0.16 : -0.10);
+    float ditheredLum = clamp(nocturnalLum * depthWeight + bayerCell * 0.26 + cellJitter + inkShift + rimContrast, 0.0, 1.0);
 
     // Glitch #5: Retinal Double-Exposure Echo (luminous silhouettes faintly echo +-2 cells inside fixed grid)
     if (uGhostStrength > 0.01) {
@@ -559,14 +585,17 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     // True empty space in deep darkness
     float glyphIdx = ditheredLum < 0.05 ? 0.0 : floor(clamp(ditheredLum * 31.999, 1.0, 31.0));
 
-    // Directional 3D surface strokes (Bank 1: slots 32..47) chosen from Sobel gradient (gx, gy)
+    // Directional 3D surface strokes (Bank 1: slots 32..47) driven by BOTH luminance AND true 3D depth silhouettes!
     float gx = lR - lL;
     float gy = lU - lD;
     float edgeMag = length(vec2(gx, gy));
     bool usedDirectional = false;
-    if (glyphIdx > 0.5 && edgeMag > 0.075 && ditheredLum > 0.14 && ditheredLum < 0.84) {
-      float absGx = abs(gx);
-      float absGy = abs(gy);
+    bool isDepthContour = silhouette > 0.35 && isNearSide > 0.5 && ditheredLum > 0.08;
+    if (glyphIdx > 0.5 && (isDepthContour || (edgeMag > 0.075 && ditheredLum > 0.14 && ditheredLum < 0.84))) {
+      float egx = isDepthContour ? dGx : gx;
+      float egy = isDepthContour ? dGy : gy;
+      float absGx = abs(egx);
+      float absGy = abs(egy);
       usedDirectional = true;
       if (absGx > absGy * 1.65) {
         // Vertical 3D trunks, bamboo canes, waterfalls: │ ║ ┃ ┆ ╎ (37..41)
@@ -574,12 +603,12 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
       } else if (absGy > absGx * 1.65) {
         // Horizontal 3D swells, strata, horizon ridges: ─ ═ ╌ ≈ ∿ (32..36)
         glyphIdx = ditheredLum > 0.60 ? 33.0 : (ditheredLum > 0.42 ? 35.0 : (ditheredLum > 0.26 ? 32.0 : 34.0));
-      } else if (gx * gy > 0.0) {
+      } else if (egx * egy > 0.0) {
         // Ascending slope / arch curve: ╱ ╭ ╯ (42, 44, 47)
-        glyphIdx = ditheredLum > 0.52 ? 42.0 : (gx > 0.0 ? 44.0 : 47.0);
+        glyphIdx = ditheredLum > 0.52 ? 42.0 : (egx > 0.0 ? 44.0 : 47.0);
       } else {
         // Descending slope / arch curve: ╲ ╮ ╰ (43, 45, 46)
-        glyphIdx = ditheredLum > 0.52 ? 43.0 : (gx > 0.0 ? 45.0 : 46.0);
+        glyphIdx = ditheredLum > 0.52 ? 43.0 : (egx > 0.0 ? 45.0 : 46.0);
       }
     }
 
@@ -646,6 +675,12 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
 
     float qSteps = 12.0;
     vec3 rawGlyphColor = gradeOrganicColor(sceneRgb, min(1.0, ditheredLum * 1.28 + 0.08));
+    // Cool-horizon atmospheric perspective tint + subtle crisp silhouette highlight on near edges
+    vec3 farTint = vec3(0.24, 0.36, 0.52) * (0.45 + 0.55 * ditheredLum);
+    rawGlyphColor = mix(rawGlyphColor, farTint, smoothstep(0.45, 0.94, normDepth) * 0.22);
+    if (isDepthContour) {
+      rawGlyphColor = mix(rawGlyphColor, min(vec3(1.0), rawGlyphColor * 1.28 + vec3(0.06, 0.08, 0.09)), 0.48);
+    }
     vec3 glyphColor = floor(clamp(rawGlyphColor + bayerCell * 0.09, 0.0, 0.999) * qSteps) / (qSteps - 1.0);
 
     // Glitch #4: Diverse Spectral Iridescence & Fractal Interference (6 palettes x 5 mathematical topologies!)
@@ -779,6 +814,7 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
 
 export function createAsciiPostMaterial(
   sceneTexture: THREE.Texture,
+  depthTexture: THREE.Texture,
   glyphAtlas: THREE.Texture,
   wordTexture: THREE.Texture,
   hudTexture: THREE.Texture,
@@ -790,6 +826,7 @@ export function createAsciiPostMaterial(
     depthWrite: false,
     uniforms: {
       tScene: { value: sceneTexture },
+      tDepth: { value: depthTexture },
       tGlyphs: { value: glyphAtlas },
       tWords: { value: wordTexture },
       tHud: { value: hudTexture },
@@ -798,6 +835,8 @@ export function createAsciiPostMaterial(
       uHudGridSize: { value: new THREE.Vector2(128, 72) },
       uMouse: { value: new THREE.Vector2(0.5, 0.5) },
       uTime: { value: 0 },
+      uCamNear: { value: 0.15 },
+      uCamFar: { value: 520.0 },
       uCellSize: { value: 9 },
       uHudCellSize: { value: 9.5 },
       uTension: { value: 0.2 },
