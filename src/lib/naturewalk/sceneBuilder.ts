@@ -9,12 +9,15 @@ import {
   ZONE_LIST,
 } from './types';
 import {
+  createAlpineLarchTree,
   createAlpineSpireIslandGeometry,
+  createAutumnMapleTree,
   createBambooClusterGeometry,
   createBasaltColumnClusterGeometry,
   createBroadleafClumpGeometry,
   createCatenaryVineGeometry,
   createCattailReedGeometry,
+  createCoastalPalmTree,
   createCrystalClusterGeometry,
   createCypressKneeGeometry,
   createCypressTreeWithMoss,
@@ -28,6 +31,9 @@ import {
   createFractalPineTree,
   createFractalStandingStoneGeometry,
   createGiantFungiGeometry,
+  createGnarledJuniperTree,
+  createGnarledLiveOakTree,
+  createJungleButtressTree,
   createLavenderSpikeGeometry,
   createLichtenbergVeinGeometry,
   createLilyPadGeometry,
@@ -41,18 +47,23 @@ import {
   createRootKneeGeometry,
   createRuinsArchGeometry,
   createSaguaroGeometry,
+  createSakuraTree,
   createSeaStackGeometry,
+  createSilverBirchTree,
   createSpiderWebGeometry,
   createStaghornCoralGeometry,
   createStalactiteGeometry,
   createSteppingStoneGeometry,
+  createStiltMangroveTree,
   createStratifiedCanyonWallGeometry,
   createSuperformulaLilyGeometry,
   createSweepingSedgeGeometry,
+  createUmbrellaAcaciaTree,
   createVaultedCaveArchGeometry,
   createWatcherCloakGeometry,
   createWeepingWillowGeometry,
   createWildflowerTuftGeometry,
+  createWindSweptCypressTree,
   createWoodlandBrambleGeometry,
   fbm2D,
 } from './fractalGeometry';
@@ -1654,10 +1665,18 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     scene.add(cl);
   }
 
-  // Weeping Willow Marsh parabolic curtain trees
+  // Weeping Willow Marsh parabolic curtain trees (tapered ribbons with GPU wind sway & vertex gradient)
   const willowArch = createWeepingWillowGeometry(631);
   track(willowArch.wood);
   track(willowArch.foliage);
+  const willowFolMat = track(
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.86,
+      side: THREE.DoubleSide,
+    }),
+  );
+  applyGpuWind(willowFolMat, 0.022, false);
   const willowWoodMesh = new THREE.InstancedMesh(
     willowArch.wood,
     track(new THREE.MeshStandardMaterial({ color: 0x5c4a3c, roughness: 0.9 })),
@@ -1665,7 +1684,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   );
   const willowFolMesh = new THREE.InstancedMesh(
     willowArch.foliage,
-    track(new THREE.MeshStandardMaterial({ color: 0x58a678, roughness: 0.88 })),
+    willowFolMat,
     24,
   );
   let wlIdx = 0;
@@ -1879,19 +1898,36 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   const barkMat = track(
     new THREE.MeshStandardMaterial({ color: 0x7e5c45, roughness: 0.9 }),
   );
-  const paleBarkMat = track(
-    new THREE.MeshStandardMaterial({ color: 0xbeb7a8, roughness: 0.88 }),
+  const vcBarkMat = track(
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }),
   );
   const foliageMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x52946e, roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x52946e,
+      roughness: 0.85,
+      side: THREE.DoubleSide,
+    }),
   );
   applyGpuWind(foliageMat, 0.018, true);
-  const spanishMossMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x7c9e82, roughness: 0.95 }),
+  const vcFoliageMat = track(
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.84,
+      side: THREE.DoubleSide,
+    }),
   );
+  applyGpuWind(vcFoliageMat, 0.018, true);
+  const spanishMossMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x7c9e82,
+      roughness: 0.95,
+      side: THREE.DoubleSide,
+    }),
+  );
+  applyGpuWind(spanishMossMat, 0.024, false);
 
   const canopyArch = createFractalCanopyTree(101);
-  const birchArch = createFractalCanopyTree(211);
+  const birchArch = createSilverBirchTree(211);
   const pineArch = createFractalPineTree(307);
   const cypressArch = createCypressTreeWithMoss(311);
   track(canopyArch.wood);
@@ -2048,7 +2084,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
 
   mountTreeBucket(pineRecs, pineArch.wood, pineArch.foliage, barkMat);
   mountTreeBucket(canopyRecs, canopyArch.wood, canopyArch.foliage, barkMat);
-  mountTreeBucket(birchRecs, birchArch.wood, birchArch.foliage, paleBarkMat);
+  mountTreeBucket(birchRecs, birchArch.wood, birchArch.foliage, vcBarkMat);
   mountTreeBucket(
     cypressRecs,
     cypressArch.wood,
@@ -2056,6 +2092,228 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     barkMat,
     cypressArch.moss,
   );
+
+  // --- 10 NEW BIOME-NATIVE BOTANICAL TREE SPECIES (Lean InstancedMeshes on shared GPU shaders) ---
+  const spawnNativeSpecies = (opts: {
+    arch: { wood: THREE.BufferGeometry; foliage: THREE.BufferGeometry };
+    woodMat: THREE.Material;
+    folMat: THREE.Material;
+    zones: { zone: ForestZone; count: number; minR?: number; maxR?: number }[];
+    scaleMin: number;
+    scaleMax: number;
+    yOffset?: number;
+    tintHsl?: [number, number, number];
+  }) => {
+    track(opts.arch.wood);
+    track(opts.arch.foliage);
+    const totalCap = opts.zones.reduce((acc, z) => acc + z.count, 0);
+    if (totalCap === 0) return;
+    const wMesh = new THREE.InstancedMesh(
+      opts.arch.wood,
+      opts.woodMat,
+      totalCap,
+    );
+    const fMesh = new THREE.InstancedMesh(
+      opts.arch.foliage,
+      opts.folMat,
+      totalCap,
+    );
+    let idx = 0;
+    const tmpCol = new THREE.Color();
+    for (const cfg of opts.zones) {
+      let placed = 0;
+      const minR = cfg.minR ?? 4.6;
+      const maxR = cfg.maxR ?? 20.0;
+      for (
+        let tries = 0;
+        tries < cfg.count * 12 && placed < cfg.count;
+        tries++
+      ) {
+        const pt = pathData.curve.getPointAt(
+          zoneT(cfg.zone, 0.04 + rng() * 0.92),
+        );
+        const ang = rng() * Math.PI * 2;
+        const rad = minR + rng() * (maxR - minR);
+        const tx = pt.x + Math.cos(ang) * rad;
+        const tz = pt.z + Math.sin(ang) * rad;
+        if (pathData.getDistanceToPath(tx, tz) < minR - 0.5) continue;
+        const ty = pathData.getTerrainHeight(tx, tz) + (opts.yOffset ?? -0.1);
+        const sc = opts.scaleMin + rng() * (opts.scaleMax - opts.scaleMin);
+        dummy.position.set(tx, ty, tz);
+        dummy.scale.set(
+          sc * (0.9 + rng() * 0.2),
+          sc * (0.88 + rng() * 0.24),
+          sc * (0.9 + rng() * 0.2),
+        );
+        dummy.rotation.set(
+          (rng() - 0.5) * 0.08,
+          rng() * Math.PI * 2,
+          (rng() - 0.5) * 0.08,
+        );
+        dummy.updateMatrix();
+        wMesh.setMatrixAt(idx, dummy.matrix);
+        fMesh.setMatrixAt(idx, dummy.matrix);
+        if (opts.tintHsl) {
+          tmpCol.setHSL(
+            opts.tintHsl[0] + (rng() - 0.5) * 0.04,
+            opts.tintHsl[1],
+            opts.tintHsl[2] + (rng() - 0.5) * 0.1,
+          );
+          fMesh.setColorAt(idx, tmpCol);
+        }
+        idx++;
+        placed++;
+      }
+    }
+    wMesh.count = idx;
+    fMesh.count = idx;
+    wMesh.instanceMatrix.needsUpdate = true;
+    fMesh.instanceMatrix.needsUpdate = true;
+    if (fMesh.instanceColor) fMesh.instanceColor.needsUpdate = true;
+    scene.add(wMesh, fMesh);
+  };
+
+  // 1. Leaning Coastal Palm (Coastal Cove & Coral Lagoon)
+  spawnNativeSpecies({
+    arch: createCoastalPalmTree(811),
+    woodMat: barkMat,
+    folMat: vcFoliageMat,
+    zones: [
+      { zone: 'cove', count: 16, minR: 4.8, maxR: 18 },
+      { zone: 'lagoon', count: 14, minR: 5.0, maxR: 19 },
+    ],
+    scaleMin: 0.85,
+    scaleMax: 1.28,
+  });
+
+  // 2. Wind-Sculpted Cliff Cypress (Sea Stacks, Coastal Cove & Rolling Downs)
+  spawnNativeSpecies({
+    arch: createWindSweptCypressTree(823),
+    woodMat: barkMat,
+    folMat: foliageMat,
+    zones: [
+      { zone: 'seastacks', count: 12, minR: 4.8, maxR: 18 },
+      { zone: 'cove', count: 8, minR: 5.5, maxR: 19 },
+      { zone: 'downs', count: 10, minR: 5.2, maxR: 20 },
+    ],
+    scaleMin: 0.82,
+    scaleMax: 1.25,
+    tintHsl: [0.38, 0.36, 0.36],
+  });
+
+  // 3. Jungle Buttress Banyan / Strangler Fig (Jungle River & Waterfall Gorge)
+  spawnNativeSpecies({
+    arch: createJungleButtressTree(839),
+    woodMat: barkMat,
+    folMat: foliageMat,
+    zones: [
+      { zone: 'jungleriver', count: 16, minR: 5.8, maxR: 21 },
+      { zone: 'waterfall', count: 10, minR: 5.8, maxR: 20 },
+    ],
+    scaleMin: 0.85,
+    scaleMax: 1.22,
+    tintHsl: [0.36, 0.48, 0.36],
+  });
+
+  // 4. Stilt-Root Coastal Mangrove (Jungle River, Coral Lagoon & Mist Bayou)
+  spawnNativeSpecies({
+    arch: createStiltMangroveTree(853),
+    woodMat: barkMat,
+    folMat: foliageMat,
+    zones: [
+      { zone: 'jungleriver', count: 14, minR: 4.4, maxR: 16 },
+      { zone: 'lagoon', count: 12, minR: 4.6, maxR: 17 },
+      { zone: 'bayou', count: 10, minR: 4.6, maxR: 17 },
+    ],
+    scaleMin: 0.82,
+    scaleMax: 1.18,
+    yOffset: -0.25,
+    tintHsl: [0.37, 0.42, 0.35],
+  });
+
+  // 5. Flat-Topped Umbrella Acacia (Golden Steppe)
+  spawnNativeSpecies({
+    arch: createUmbrellaAcaciaTree(863),
+    woodMat: barkMat,
+    folMat: foliageMat,
+    zones: [{ zone: 'steppe', count: 18, minR: 5.5, maxR: 22 }],
+    scaleMin: 0.88,
+    scaleMax: 1.32,
+    tintHsl: [0.24, 0.42, 0.4],
+  });
+
+  // 6. Twisted High-Desert Juniper / Bristlecone (Canyon, Quarry, Peaks & Moor)
+  spawnNativeSpecies({
+    arch: createGnarledJuniperTree(877),
+    woodMat: vcBarkMat,
+    folMat: foliageMat,
+    zones: [
+      { zone: 'canyon', count: 14, minR: 5.2, maxR: 17 },
+      { zone: 'quarry', count: 10, minR: 5.5, maxR: 19 },
+      { zone: 'peaks', count: 10, minR: 5.2, maxR: 19 },
+      { zone: 'moor', count: 10, minR: 5.0, maxR: 19 },
+    ],
+    scaleMin: 0.78,
+    scaleMax: 1.22,
+    tintHsl: [0.43, 0.3, 0.38],
+  });
+
+  // 7. Moonlit Weeping Sakura / Cherry (Bamboo fringes, Willow Marsh & Ancient Ruins)
+  spawnNativeSpecies({
+    arch: createSakuraTree(887),
+    woodMat: barkMat,
+    folMat: vcFoliageMat,
+    zones: [
+      { zone: 'bamboo', count: 10, minR: 5.5, maxR: 19 },
+      { zone: 'willow', count: 10, minR: 5.5, maxR: 19 },
+      { zone: 'ruins', count: 12, minR: 5.2, maxR: 18 },
+    ],
+    scaleMin: 0.85,
+    scaleMax: 1.22,
+  });
+
+  // 8. Ancient Sprawling Live Oak (Mist Bayou banks, Forest Clearing & Ancient Ruins)
+  spawnNativeSpecies({
+    arch: createGnarledLiveOakTree(907),
+    woodMat: barkMat,
+    folMat: foliageMat,
+    zones: [
+      { zone: 'bayou', count: 10, minR: 6.0, maxR: 20 },
+      { zone: 'clearing', count: 12, minR: 6.0, maxR: 21 },
+      { zone: 'ruins', count: 10, minR: 5.8, maxR: 19 },
+    ],
+    scaleMin: 0.84,
+    scaleMax: 1.18,
+    tintHsl: [0.35, 0.38, 0.34],
+  });
+
+  // 9. Tiered Autumn / Japanese Maple (Waterfall Gorge, Silver Birch Grove & Quarry rim)
+  spawnNativeSpecies({
+    arch: createAutumnMapleTree(919),
+    woodMat: barkMat,
+    folMat: vcFoliageMat,
+    zones: [
+      { zone: 'waterfall', count: 12, minR: 4.8, maxR: 17 },
+      { zone: 'birch', count: 12, minR: 4.8, maxR: 18 },
+      { zone: 'quarry', count: 8, minR: 5.2, maxR: 18 },
+    ],
+    scaleMin: 0.82,
+    scaleMax: 1.2,
+  });
+
+  // 10. Golden Subalpine Larch (Alpine Peaks, Cloud Sea & Glacier fringe)
+  spawnNativeSpecies({
+    arch: createAlpineLarchTree(937),
+    woodMat: barkMat,
+    folMat: vcFoliageMat,
+    zones: [
+      { zone: 'peaks', count: 14, minR: 5.0, maxR: 20 },
+      { zone: 'cloudsea', count: 12, minR: 5.2, maxR: 20 },
+      { zone: 'glacier', count: 8, minR: 5.5, maxR: 19 },
+    ],
+    scaleMin: 0.85,
+    scaleMax: 1.22,
+  });
 
   // --- ZONE-SPECIFIC SIGNATURE FLORA & LANDMARKS ---
   // 1. Columnar Hexagonal Basalt Cliffs (Obsidian Caldera, Zone 3)
@@ -3241,7 +3499,18 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     if (cameraPos.distanceToSquared(pathData.waterfallCenter) < 85 * 85) {
       waterfallSystem.material.uniforms.uTime.value = elapsed;
     }
-    marineWildlife.update(elapsed, delta, cameraPos, onWhaleSong);
+    marineWildlife.update(
+      elapsed,
+      delta,
+      cameraPos,
+      onWhaleSong,
+      (sx, sy, sz, scale) => {
+        ecological.splashes.spawnSplash(sx, sy, sz, scale);
+        if (onWaterSplash) {
+          onWaterSplash(scale > 2.4 ? 1.4 : 0.85);
+        }
+      },
+    );
 
     // Rare restrained psychedelic skyscape blooming every ~85-130s (fresh spectral palette & fractal pattern each time!)
     psychCooldown -= delta;

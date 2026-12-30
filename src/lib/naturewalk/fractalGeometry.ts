@@ -314,6 +314,216 @@ function createFractalFoliageCluster(
   return geo;
 }
 
+/** Fills a BufferGeometry with a uniform vertex color (optionally tinted by height) */
+function fillVertexColor(
+  geo: THREE.BufferGeometry,
+  colA: THREE.Color,
+  colB?: THREE.Color,
+  yMin = 0,
+  yMax = 1,
+): THREE.BufferGeometry {
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const cols = new Float32Array(pos.count * 3);
+  const tmp = new THREE.Color();
+  const invSpan = yMax > yMin ? 1 / (yMax - yMin) : 0;
+  for (let i = 0; i < pos.count; i++) {
+    if (colB && invSpan > 0) {
+      const t = Math.max(0, Math.min(1, (pos.getY(i) - yMin) * invSpan));
+      tmp.copy(colA).lerp(colB, t);
+    } else {
+      tmp.copy(colA);
+    }
+    cols[i * 3] = tmp.r;
+    cols[i * 3 + 1] = tmp.g;
+    cols[i * 3 + 2] = tmp.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  return geo;
+}
+
+/**
+ * Lean, high-clarity botanical leaf-spray cluster (12-20 tris vs 80 for icosahedron):
+ * Crossed, gently arched diamond-lanceolate leaf fans radiating outward from a twig tip.
+ */
+function createLeafSprayFan(
+  center: THREE.Vector3,
+  radiusX: number,
+  radiusY: number,
+  radiusZ: number,
+  seed: number,
+  bladeCount = 4,
+  droop = 0.22,
+  colInner?: THREE.Color,
+  colOuter?: THREE.Color,
+): THREE.BufferGeometry {
+  const rng = createRng(Math.floor(seed * 97) + 13);
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const tmp = new THREE.Color();
+  const useCol = Boolean(colInner && colOuter);
+
+  const pushTri = (
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number,
+    cx: number,
+    cy: number,
+    cz: number,
+    ta: number,
+    tb: number,
+    tc: number,
+  ) => {
+    positions.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+    if (useCol && colInner && colOuter) {
+      for (const t of [ta, tb, tc]) {
+        tmp.copy(colInner).lerp(colOuter, t);
+        colors.push(tmp.r, tmp.g, tmp.b);
+      }
+    }
+  };
+
+  for (let i = 0; i < bladeCount; i++) {
+    const az = (i / bladeCount) * Math.PI * 2 + (rng() - 0.5) * 0.7;
+    const tilt = (rng() - 0.45) * 0.55;
+    const roll = (rng() - 0.5) * 0.65;
+    const len = (0.78 + rng() * 0.42) * Math.max(radiusX, radiusZ);
+    const halfW = len * (0.34 + rng() * 0.14);
+    const archH = radiusY * (0.32 + rng() * 0.35);
+
+    const cosA = Math.cos(az);
+    const sinA = Math.sin(az);
+    // Tangent & side vectors in local spray frame
+    const fx = cosA;
+    const fz = sinA;
+    const sx = -sinA * Math.cos(roll);
+    const sy = Math.sin(roll) * 0.55;
+    const sz = cosA * Math.cos(roll);
+
+    const bx = center.x;
+    const by = center.y + (rng() - 0.5) * radiusY * 0.35;
+    const bz = center.z;
+
+    const midDist = len * 0.48;
+    const mx = bx + fx * midDist;
+    const my = by + archH + tilt * midDist * 0.35;
+    const mz = bz + fz * midDist;
+
+    const lx = mx - sx * halfW;
+    const ly = my - sy * halfW;
+    const lz = mz - sz * halfW;
+
+    const rx = mx + sx * halfW;
+    const ry = my + sy * halfW;
+    const rz = mz + sz * halfW;
+
+    const tx = bx + fx * len;
+    const ty = by + archH * 0.35 - droop * len + tilt * len * 0.25;
+    const tz = bz + fz * len;
+
+    // 4-tri arched diamond blade (base -> left/mid/right -> tip)
+    pushTri(bx, by, bz, lx, ly, lz, mx, my + archH * 0.16, mz, 0.0, 0.55, 0.45);
+    pushTri(bx, by, bz, mx, my + archH * 0.16, mz, rx, ry, rz, 0.0, 0.45, 0.55);
+    pushTri(lx, ly, lz, tx, ty, tz, mx, my + archH * 0.16, mz, 0.55, 1.0, 0.45);
+    pushTri(mx, my + archH * 0.16, mz, tx, ty, tz, rx, ry, rz, 0.45, 1.0, 0.55);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  if (useCol) {
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Graceful, double-sided, gently twisted tapered ribbon along a 3D curve.
+ * Ideal for weeping willow curtains, lacy Spanish moss, and pinnate palm fronds!
+ */
+function createTaperedRibbon(
+  curve: THREE.CatmullRomCurve3,
+  segs: number,
+  widthTop: number,
+  widthBottom: number,
+  twist = 0.85,
+  scallop = 0,
+  colTop?: THREE.Color,
+  colBottom?: THREE.Color,
+): THREE.BufferGeometry {
+  const pts = curve.getPoints(segs);
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const tmp = new THREE.Color();
+  const useCol = Boolean(colTop && colBottom);
+
+  const leftPts: THREE.Vector3[] = [];
+  const rightPts: THREE.Vector3[] = [];
+  const tang = new THREE.Vector3();
+  const side = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
+  const alt = new THREE.Vector3(1, 0, 0);
+
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    curve.getTangent(t, tang).normalize();
+    const ref = Math.abs(tang.y) > 0.92 ? alt : up;
+    side.crossVectors(tang, ref).normalize();
+    // Apply gentle axial twist so ribbon catches light from all camera angles
+    side.applyAxisAngle(tang, t * twist);
+    const wave =
+      scallop > 0 ? 1.0 + Math.sin(t * Math.PI * 5.0) * scallop : 1.0;
+    const w = (widthTop + (widthBottom - widthTop) * t) * Math.max(0.18, wave);
+    leftPts.push(pts[i].clone().addScaledVector(side, -w * 0.5));
+    rightPts.push(pts[i].clone().addScaledVector(side, w * 0.5));
+  }
+
+  for (let i = 0; i < segs; i++) {
+    const t0 = i / segs;
+    const t1 = (i + 1) / segs;
+    const l0 = leftPts[i];
+    const r0 = rightPts[i];
+    const l1 = leftPts[i + 1];
+    const r1 = rightPts[i + 1];
+    positions.push(
+      l0.x,
+      l0.y,
+      l0.z,
+      r0.x,
+      r0.y,
+      r0.z,
+      l1.x,
+      l1.y,
+      l1.z,
+      r0.x,
+      r0.y,
+      r0.z,
+      r1.x,
+      r1.y,
+      r1.z,
+      l1.x,
+      l1.y,
+      l1.z,
+    );
+    if (useCol && colTop && colBottom) {
+      for (const tt of [t0, t0, t1, t0, t1, t1]) {
+        tmp.copy(colTop).lerp(colBottom, tt);
+        colors.push(tmp.r, tmp.g, tmp.b);
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  if (useCol) {
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
 /** Craggy boulder sculpted with 3D ridged multifractal noise */
 export function createFractalBoulderGeometry(
   radius = 0.85,
@@ -404,16 +614,17 @@ export function createFractalCanopyTree(seed: number): FractalTreeGeometries {
     woodParts.push(createLimbSegment(mid, end, rMid, rEnd, segs));
 
     if (depth <= 1) {
-      // Bloom organic fBM-displaced foliage cloud at limb tip
-      const fSize = 1.25 + rng() * 0.95;
+      // Layered serrated leafy bough spray at terminal twig (crisp, airy, 4x leaner than icosahedrons)
+      const fSize = 1.35 + rng() * 0.95;
       foliageParts.push(
-        createFractalFoliageCluster(
+        createLeafSprayFan(
           end,
-          fSize * 1.25,
-          fSize * 0.78,
-          fSize * 1.2,
+          fSize * 1.15,
+          fSize * 0.65,
+          fSize * 1.15,
           seed + rng() * 50,
-          1,
+          5,
+          0.18,
         ),
       );
       return;
@@ -509,6 +720,20 @@ export function createFractalPineTree(seed: number): FractalTreeGeometries {
       createLimbSegment(curPos, nextPos, curRadius, nextRadius, 5),
     );
 
+    // Bare weathered lower dead-limb stubs near trunk base (old-forest realism)
+    if (s === 0) {
+      for (let st = 0; st < 2; st++) {
+        const sa = rng() * Math.PI * 2;
+        const sStart = curPos.clone().lerp(nextPos, 0.55 + st * 0.25);
+        const sEnd = sStart
+          .clone()
+          .add(
+            new THREE.Vector3(Math.cos(sa) * 0.9, -0.22, Math.sin(sa) * 0.9),
+          );
+        woodParts.push(createLimbSegment(sStart, sEnd, 0.065, 0.018, 4));
+      }
+    }
+
     // Spawn whorled drooping fractal boughs from height 22% upward
     if (s >= 1) {
       const boughCount = s < trunkSteps - 1 ? 3 + (rng() < 0.5 ? 1 : 0) : 2;
@@ -519,13 +744,13 @@ export function createFractalPineTree(seed: number): FractalTreeGeometries {
         const angle =
           baseAngle + (b / boughCount) * Math.PI * 2 + (rng() - 0.5) * 0.4;
         const bStart = curPos.clone().lerp(nextPos, 0.3 + rng() * 0.5);
-        // Gravity droop + wild upward curl at tip
+        // Gravity droop + subtle upward tip curl
         const bMid = bStart
           .clone()
           .add(
             new THREE.Vector3(
               Math.cos(angle) * tierReach * 0.55,
-              -tierReach * (0.18 + rng() * 0.14),
+              -tierReach * (0.2 + rng() * 0.14),
               Math.sin(angle) * tierReach * 0.55,
             ),
           );
@@ -534,7 +759,7 @@ export function createFractalPineTree(seed: number): FractalTreeGeometries {
           .add(
             new THREE.Vector3(
               Math.cos(angle + (rng() - 0.5) * 0.25) * tierReach,
-              -tierReach * (0.12 + rng() * 0.18),
+              -tierReach * (0.1 + rng() * 0.14),
               Math.sin(angle + (rng() - 0.5) * 0.25) * tierReach,
             ),
           );
@@ -552,26 +777,28 @@ export function createFractalPineTree(seed: number): FractalTreeGeometries {
           createLimbSegment(bMid, bEnd, nextRadius * 0.32, 0.03, 4),
         );
 
-        // Feathery fBM needle clusters along the drooping bough
-        const cSize = 0.75 + (1 - t0) * 0.65 + rng() * 0.35;
+        // Layered feathery evergreen needle fronds hugging each drooping bough
+        const cSize = 0.82 + (1 - t0) * 0.68 + rng() * 0.32;
         foliageParts.push(
-          createFractalFoliageCluster(
-            bMid.clone().add(new THREE.Vector3(0, 0.22, 0)),
+          createLeafSprayFan(
+            bMid.clone().add(new THREE.Vector3(0, 0.14, 0)),
             cSize * 1.15,
-            cSize * 0.55,
+            cSize * 0.36,
             cSize * 1.15,
             seed + s * 19 + b * 7,
-            1,
+            4,
+            0.28,
           ),
         );
         foliageParts.push(
-          createFractalFoliageCluster(
-            bEnd.clone().add(new THREE.Vector3(0, 0.15, 0)),
-            cSize * 0.95,
-            cSize * 0.48,
-            cSize * 0.95,
+          createLeafSprayFan(
+            bEnd.clone().add(new THREE.Vector3(0, 0.1, 0)),
+            cSize * 0.92,
+            cSize * 0.32,
+            cSize * 0.92,
             seed + s * 31 + b * 13,
-            1,
+            3,
+            0.16,
           ),
         );
       }
@@ -581,9 +808,9 @@ export function createFractalPineTree(seed: number): FractalTreeGeometries {
     curRadius = nextRadius;
   }
 
-  // Wild crown tuft at top
+  // Crisp feathered spire crown tuft at apex
   foliageParts.push(
-    createFractalFoliageCluster(curPos, 0.95, 1.35, 0.95, seed + 99, 1),
+    createLeafSprayFan(curPos, 0.85, 0.95, 0.85, seed + 99, 5, 0.12),
   );
 
   return {
@@ -636,6 +863,28 @@ export function createFractalDeadwoodTree(seed: number): THREE.BufferGeometry {
       grow(end, nextDir, len * (0.68 + rng() * 0.15), rad * 0.64, depth - 1);
     }
   };
+
+  // Gnarled basal root claws gripping the earth
+  for (let r = 0; r < 4; r++) {
+    const a = (r / 4) * Math.PI * 2 + rng() * 0.65;
+    const rStart = new THREE.Vector3(
+      Math.cos(a) * 0.12,
+      0.62,
+      Math.sin(a) * 0.12,
+    );
+    const rMid = new THREE.Vector3(
+      Math.cos(a) * 0.65,
+      0.16,
+      Math.sin(a) * 0.65,
+    );
+    const rTip = new THREE.Vector3(
+      Math.cos(a + 0.3) * (1.25 + rng() * 0.45),
+      -0.2,
+      Math.sin(a + 0.3) * (1.25 + rng() * 0.45),
+    );
+    parts.push(createLimbSegment(rStart, rMid, 0.17, 0.1, 4));
+    parts.push(createLimbSegment(rMid, rTip, 0.1, 0.03, 4));
+  }
 
   const trunkDir = new THREE.Vector3(
     (rng() - 0.5) * 0.28,
@@ -1022,57 +1271,123 @@ export function createCypressTreeWithMoss(seed = 311): {
   const foliageParts: THREE.BufferGeometry[] = [];
   const mossParts: THREE.BufferGeometry[] = [];
 
-  // Swollen fluted buttress base tapering up into slender swamp trunk
-  const baseGeo = new THREE.CylinderGeometry(0.32, 1.05, 3.6, 10, 4);
+  // Cathedral hyperbolic fluted buttress base: r(y) = r0 + A * exp(-k*y) * (1 + eps*cos(6*theta))
+  const baseGeo = new THREE.CylinderGeometry(0.28, 0.65, 4.4, 14, 7);
   const bPos = baseGeo.attributes.position;
   for (let i = 0; i < bPos.count; i++) {
     const vx = bPos.getX(i);
-    const vy = bPos.getY(i) + 1.8;
+    const vy = bPos.getY(i) + 2.2;
     const vz = bPos.getZ(i);
     const ang = Math.atan2(vz, vx);
-    const flute = 1.0 + Math.sin(ang * 6.0 + seed) * 0.22 * (1 - vy / 3.6);
-    bPos.setXYZ(i, vx * flute, vy, vz * flute);
+    const r = Math.hypot(vx, vz);
+    const flare = 1.0 + 1.35 * Math.exp(-vy * 0.72);
+    const flute =
+      1.0 +
+      Math.cos(ang * 6.0 + vy * 0.35 + seed) * 0.28 * Math.exp(-vy * 0.45);
+    const nr = r * flare * flute;
+    bPos.setXYZ(i, Math.cos(ang) * nr, vy - 0.25, Math.sin(ang) * nr);
   }
   baseGeo.computeVertexNormals();
   woodParts.push(baseGeo);
 
-  // Upper trunk & spreading horizontal swamp boughs
-  const topOrigin = new THREE.Vector3(0, 3.4, 0);
-  const crownTop = new THREE.Vector3(
-    (rng() - 0.5) * 0.6,
-    10.2,
-    (rng() - 0.5) * 0.6,
-  );
-  woodParts.push(createLimbSegment(topOrigin, crownTop, 0.34, 0.14, 6));
+  // 6 arching exposed plank roots snaking outward from the flared trunk and plunging into the water!
+  const rootCount = 6;
+  for (let r = 0; r < rootCount; r++) {
+    const ra = (r / rootCount) * Math.PI * 2 + (rng() - 0.5) * 0.35;
+    const reach = 2.0 + rng() * 1.1;
+    const r0 = new THREE.Vector3(
+      Math.cos(ra) * 0.55,
+      1.35 + rng() * 0.45,
+      Math.sin(ra) * 0.55,
+    );
+    const r1 = new THREE.Vector3(
+      Math.cos(ra + 0.14) * reach * 0.52,
+      0.52 + rng() * 0.24,
+      Math.sin(ra + 0.14) * reach * 0.52,
+    );
+    const r2 = new THREE.Vector3(
+      Math.cos(ra - 0.12) * reach,
+      -0.45,
+      Math.sin(ra - 0.12) * reach,
+    );
+    woodParts.push(createLimbSegment(r0, r1, 0.22, 0.15, 5));
+    woodParts.push(createLimbSegment(r1, r2, 0.15, 0.06, 4));
+  }
 
-  const boughCount = 6;
+  // Upper slender swamp trunk with gentle organic crook
+  const midTrunk = new THREE.Vector3(
+    (rng() - 0.5) * 0.45,
+    7.2,
+    (rng() - 0.5) * 0.45,
+  );
+  const crownTop = new THREE.Vector3(
+    midTrunk.x + (rng() - 0.5) * 0.5,
+    10.8,
+    midTrunk.z + (rng() - 0.5) * 0.5,
+  );
+  woodParts.push(
+    createLimbSegment(new THREE.Vector3(0, 3.8, 0), midTrunk, 0.32, 0.21, 6),
+  );
+  woodParts.push(createLimbSegment(midTrunk, crownTop, 0.21, 0.11, 5));
+
+  // Flat-topped spreading horizontal cypress boughs + feathery needle pads + lacy Spanish moss ribbons
+  const boughCount = 7;
   for (let b = 0; b < boughCount; b++) {
     const az = (b / boughCount) * Math.PI * 2 + rng() * 0.4;
-    const startH = 5.4 + (b / boughCount) * 4.0;
-    const start = new THREE.Vector3(0, startH, 0);
-    const reach = 2.8 + rng() * 2.2;
+    const tH = b / (boughCount - 1);
+    const startH = 5.4 + tH * 4.8;
+    const start = new THREE.Vector3(midTrunk.x * tH, startH, midTrunk.z * tH);
+    const reach = 3.4 - tH * 0.7 + rng() * 1.6;
+    const mid = start
+      .clone()
+      .add(
+        new THREE.Vector3(
+          Math.cos(az) * reach * 0.52,
+          0.25 + rng() * 0.3,
+          Math.sin(az) * reach * 0.52,
+        ),
+      );
     const end = new THREE.Vector3(
-      Math.cos(az) * reach,
-      startH + 0.5 + rng() * 0.8,
-      Math.sin(az) * reach,
+      start.x + Math.cos(az + (rng() - 0.5) * 0.22) * reach,
+      startH + 0.35 + rng() * 0.55,
+      start.z + Math.sin(az + (rng() - 0.5) * 0.22) * reach,
     );
-    woodParts.push(createLimbSegment(start, end, 0.16, 0.05, 5));
+    woodParts.push(createLimbSegment(start, mid, 0.16, 0.1, 5));
+    woodParts.push(createLimbSegment(mid, end, 0.1, 0.04, 4));
+
+    // Flat feathery cypress foliage shelves along mid & tip
     foliageParts.push(
-      createFractalFoliageCluster(end, 1.55, 0.68, 1.55, seed + b * 17, 1),
+      createLeafSprayFan(mid, 1.35, 0.34, 1.35, seed + b * 17, 4, 0.1),
+    );
+    foliageParts.push(
+      createLeafSprayFan(end, 1.55, 0.38, 1.55, seed + b * 29, 5, 0.12),
     );
 
-    // Long swaying catenary curtains of Spanish moss draping from each cypress bough!
+    // Lacy, scalloped flat-ribbon curtains of Spanish moss draping from each cypress bough!
     const drapes = 3;
     for (let d = 0; d < drapes; d++) {
-      const frac = 0.4 + d * 0.28;
+      const frac = 0.36 + d * 0.28;
       const anchor = start.clone().lerp(end, frac);
-      const len = 1.9 + rng() * 2.4;
-      const strand = new THREE.ConeGeometry(0.14 + rng() * 0.08, len, 5);
-      strand.rotateX(Math.PI); // taper downward like dripping Spanish moss
-      strand.translate(anchor.x, anchor.y - len * 0.5, anchor.z);
-      mossParts.push(strand);
+      const len = 2.0 + rng() * 2.4;
+      const swayX = (rng() - 0.5) * 0.35;
+      const swayZ = (rng() - 0.5) * 0.35;
+      const mossCurve = new THREE.CatmullRomCurve3([
+        anchor,
+        anchor
+          .clone()
+          .add(new THREE.Vector3(swayX * 0.6, -len * 0.45, swayZ * 0.6)),
+        anchor.clone().add(new THREE.Vector3(swayX, -len, swayZ)),
+      ]);
+      mossParts.push(
+        createTaperedRibbon(mossCurve, 6, 0.22 + rng() * 0.08, 0.03, 1.4, 0.36),
+      );
     }
   }
+
+  // Flat-topped crown cap
+  foliageParts.push(
+    createLeafSprayFan(crownTop, 1.8, 0.42, 1.8, seed + 199, 5, 0.08),
+  );
 
   return {
     wood: mergeBufferGeometries(woodParts),
@@ -1081,20 +1396,37 @@ export function createCypressTreeWithMoss(seed = 311): {
   };
 }
 
-/** Emerging Cypress Knee jutting out of dark bayou water */
+/** Cluster of gnarled, knobby Cypress Knees (pneumatophores) jutting out of bayou water */
 export function createCypressKneeGeometry(seed = 337): THREE.BufferGeometry {
-  const geo = new THREE.CylinderGeometry(0.06, 0.24, 1.15, 7, 4);
-  geo.translate(0, 0.52, 0);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const vx = pos.getX(i);
-    const vy = pos.getY(i);
-    const vz = pos.getZ(i);
-    const n = fbm3D(vx * 2.5 + seed, vy * 1.8, vz * 2.5, 2);
-    pos.setXYZ(i, vx * (1 + n * 0.35), vy, vz * (1 + n * 0.35));
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const count = 3;
+  for (let k = 0; k < count; k++) {
+    const h = k === 0 ? 1.25 : 0.62 + rng() * 0.52;
+    const ox = k === 0 ? 0 : (rng() - 0.5) * 0.7;
+    const oz = k === 0 ? 0 : (rng() - 0.5) * 0.7;
+    const geo = new THREE.CylinderGeometry(0.055, 0.22, h, 7, 5);
+    geo.translate(0, h * 0.46, 0);
+    const pos = geo.attributes.position;
+    const bendX = (rng() - 0.5) * 0.18;
+    const bendZ = (rng() - 0.5) * 0.18;
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      const vz = pos.getZ(i);
+      const t = Math.max(0, vy / h);
+      const n = fbm3D(vx * 3.0 + seed + k * 7, vy * 2.1, vz * 3.0, 2);
+      pos.setXYZ(
+        i,
+        ox + vx * (1 + n * 0.34) + bendX * t * t,
+        vy,
+        oz + vz * (1 + n * 0.34) + bendZ * t * t,
+      );
+    }
+    geo.computeVertexNormals();
+    parts.push(geo);
   }
-  geo.computeVertexNormals();
-  return geo;
+  return mergeBufferGeometries(parts);
 }
 
 /** Catenary Draped Canopy Vine: y = a * cosh(x / a) hanging between overhanging limbs */
@@ -1622,35 +1954,33 @@ export function createBambooClusterGeometry(seed = 601): THREE.BufferGeometry {
   const rng = createRng(seed);
   const parts: THREE.BufferGeometry[] = [];
   const palette = [
-    new THREE.Color(0x449a68),
-    new THREE.Color(0x64b87c),
-    new THREE.Color(0x327c54),
-    new THREE.Color(0x7cc892),
+    new THREE.Color(0x4ba46e),
+    new THREE.Color(0x6ec284),
+    new THREE.Color(0x3a885c),
+    new THREE.Color(0x82cc8e),
+    new THREE.Color(0x74a862),
   ];
-  const nodeCol = new THREE.Color(0x0c1810);
-  const leafCol = new THREE.Color(0x4aa86c);
+  const nodeDark = new THREE.Color(0x102016);
+  const nodeWax = new THREE.Color(0xa6d8b4);
+  const twigCol = new THREE.Color(0x3a7a52);
+  const leafInner = new THREE.Color(0x3a8a56);
+  const leafOuter = new THREE.Color(0x7ed494);
 
-  const colorize = (geo: THREE.BufferGeometry, col: THREE.Color) => {
-    const count = geo.attributes.position.count;
-    const arr = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      arr[i * 3] = col.r;
-      arr[i * 3 + 1] = col.g;
-      arr[i * 3 + 2] = col.b;
-    }
-    geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-    return geo;
-  };
-
-  for (let s = 0; s < 3; s++) {
-    const ox = (rng() - 0.5) * 1.9;
-    const oz = (rng() - 0.5) * 1.9;
-    const totalH = 9.5 + rng() * 5.8;
+  // 5 slender segmented culms per clump with true double-ridge nodal rings & twin twig leaf fans
+  for (let s = 0; s < 5; s++) {
+    const ca = (s / 5) * Math.PI * 2 + rng() * 0.7;
+    const cr = s === 0 ? 0.15 : 0.45 + rng() * 0.75;
+    const ox = Math.cos(ca) * cr;
+    const oz = Math.sin(ca) * cr;
+    const totalH = 9.5 + rng() * 6.2;
+    const baseR = 0.082 + rng() * 0.032;
+    const topR = baseR * 0.48;
     const bowDir = rng() * Math.PI * 2;
-    const bowAmp = 0.65 + rng() * 1.35; // Euler-Bernoulli tip deflection delta
+    const bowAmp = 0.8 + rng() * 1.6;
+    const internode = 0.96 + rng() * 0.22;
     const caneColor = palette[(s + seed) % palette.length];
 
-    const stalk = new THREE.CylinderGeometry(0.15, 0.24, totalH, 8, 20, false);
+    const stalk = new THREE.CylinderGeometry(topR, baseR, totalH, 7, 24, false);
     stalk.translate(0, totalH * 0.5, 0);
     const pos = stalk.attributes.position as THREE.BufferAttribute;
     const cols = new Float32Array(pos.count * 3);
@@ -1662,18 +1992,21 @@ export function createBambooClusterGeometry(seed = 601): THREE.BufferGeometry {
       const t = Math.max(0, y / totalH);
       // Euler-Bernoulli cantilever bow: x(y) = delta * (y/L)^2.2
       const bend = bowAmp * Math.pow(t, 2.2);
-      // Flared internode swelling every 1.1m
-      const distToNode = Math.abs((y % 1.1) - 0.55);
-      const isNode = distToNode > 0.43;
-      const nodeFlare =
-        1.0 + 0.18 * Math.exp(-Math.pow((0.55 - distToNode) / 0.09, 2));
+      // Botanical double-ridge nodal ring + pale waxy pruinose band just below node
+      const phase = (y % internode) / internode; // 0..1
+      const distToRing = Math.min(phase, 1 - phase);
+      const isDarkCrease = distToRing < 0.055;
+      const isWaxBand = phase > 0.86 && phase <= 0.945;
+      const nodeFlare = 1.0 + 0.24 * Math.exp(-Math.pow(distToRing / 0.065, 2));
       pos.setXYZ(
         i,
         ox + x * nodeFlare + Math.cos(bowDir) * bend,
         y,
         oz + z * nodeFlare + Math.sin(bowDir) * bend,
       );
-      tmp.copy(isNode ? nodeCol : caneColor).multiplyScalar(0.86 + t * 0.42);
+      tmp
+        .copy(isDarkCrease ? nodeDark : isWaxBand ? nodeWax : caneColor)
+        .multiplyScalar(0.84 + t * 0.38);
       cols[i * 3] = tmp.r;
       cols[i * 3 + 1] = tmp.g;
       cols[i * 3 + 2] = tmp.b;
@@ -1682,40 +2015,64 @@ export function createBambooClusterGeometry(seed = 601): THREE.BufferGeometry {
     stalk.computeVertexNormals();
     parts.push(stalk);
 
-    // Branching feathery bamboo leaf sprays following the curved stalk
-    for (let lf = 0; lf < 5; lf++) {
-      const t = 0.44 + lf * 0.125;
+    // Alternating fine twin twigs & slender arched lanceolate bamboo leaf fans on upper half
+    for (let lf = 0; lf < 6; lf++) {
+      const t = 0.44 + lf * 0.095;
       const ly = totalH * t;
       const bend = bowAmp * Math.pow(t, 2.2);
-      const la = bowDir + (lf - 2) * 0.9;
-      const leaf = new THREE.ConeGeometry(0.28, 1.9, 4);
-      leaf.scale(1.0, 1.0, 0.24);
-      leaf.rotateZ(1.12);
-      leaf.rotateY(la);
-      leaf.translate(
-        ox + Math.cos(bowDir) * bend + Math.cos(la) * 0.72,
-        ly,
-        oz + Math.sin(bowDir) * bend + Math.sin(la) * 0.72,
+      const bx = ox + Math.cos(bowDir) * bend;
+      const bz = oz + Math.sin(bowDir) * bend;
+      const sideAz =
+        bowDir + (lf % 2 === 0 ? 1.15 : -1.15) + (rng() - 0.5) * 0.55;
+      const twigLen = 0.65 + rng() * 0.45;
+      const twigStart = new THREE.Vector3(bx, ly, bz);
+      const twigTip = new THREE.Vector3(
+        bx + Math.cos(sideAz) * twigLen,
+        ly + 0.24 + rng() * 0.16,
+        bz + Math.sin(sideAz) * twigLen,
       );
-      parts.push(colorize(leaf, leafCol));
+      parts.push(
+        fillVertexColor(
+          createLimbSegment(twigStart, twigTip, 0.016, 0.008, 3),
+          twigCol,
+        ),
+      );
+      // Fan of 3 slender lanceolate bamboo leaf blades arching gently outward/downward
+      parts.push(
+        createLeafSprayFan(
+          twigTip,
+          0.95,
+          0.22,
+          0.95,
+          seed + s * 41 + lf * 13,
+          3,
+          0.34,
+          leafInner,
+          leafOuter,
+        ),
+      );
     }
   }
   return mergeBufferGeometries(parts);
 }
 
 /**
- * 14. STRIATED FLUTED OLD-GROWTH REDWOOD + HIGH CROWN BOUGHS (Redwood Cathedral)
- * Vertical cinnamon-russet bark ridges & deep charcoal furrows r(theta) = r0*(1 + eps*cos(m*theta))
- * + sweeping high evergreen boughs so every massive trunk reads unmistakably in ASCII!
+ * 14. STRIATED FLUTED OLD-GROWTH SEQUOIA / REDWOOD WITH TIERED BOUGH CANOPY (Sequoia Grove)
+ * Monumental fluted cinnamon-russet bark + basal root buttresses + 14 gnarled primary boughs
+ * supporting layered flat scale-needle foliage shelves & weathered dome crown!
  */
 export function createFlutedRedwoodGeometry(seed = 617): THREE.BufferGeometry {
+  const rng = createRng(seed);
   const parts: THREE.BufferGeometry[] = [];
-  const geo = new THREE.CylinderGeometry(0.72, 1.55, 22, 16, 12, false);
-  geo.translate(0, 11, 0);
+  const geo = new THREE.CylinderGeometry(0.62, 1.55, 22.5, 16, 14, false);
+  geo.translate(0, 11.25, 0);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const cols = new Float32Array(pos.count * 3);
-  const cRidge = new THREE.Color(0xc26e48); // bright warm cinnamon ridge
-  const cFurrow = new THREE.Color(0x2e1810); // deep dark bark furrow
+  const cRidge = new THREE.Color(0xc26e48);
+  const cFurrow = new THREE.Color(0x2e1810);
+  const cBoughWood = new THREE.Color(0x6e402a);
+  const cNeedleInner = new THREE.Color(0x265438);
+  const cNeedleOuter = new THREE.Color(0x4ea064);
   const tmp = new THREE.Color();
 
   for (let i = 0; i < pos.count; i++) {
@@ -1724,9 +2081,9 @@ export function createFlutedRedwoodGeometry(seed = 617): THREE.BufferGeometry {
     const z = pos.getZ(i);
     const theta = Math.atan2(z, x);
     const r = Math.hypot(x, z);
-    const ridgeWave = Math.cos(9 * theta + seed);
-    const flute = 1.0 + 0.16 * ridgeWave * Math.max(0.25, 1 - y / 22);
-    const flare = y < 4.5 ? 1 + (1 - y / 4.5) * 0.52 : 1;
+    const ridgeWave = Math.cos(10 * theta + y * 0.08 + seed);
+    const flute = 1.0 + 0.17 * ridgeWave * Math.max(0.28, 1 - y / 22.5);
+    const flare = y < 5.0 ? 1 + Math.pow(1 - y / 5.0, 1.6) * 0.62 : 1;
     pos.setX(i, Math.cos(theta) * r * flute * flare);
     pos.setZ(i, Math.sin(theta) * r * flute * flare);
 
@@ -1740,30 +2097,110 @@ export function createFlutedRedwoodGeometry(seed = 617): THREE.BufferGeometry {
   geo.computeVertexNormals();
   parts.push(geo);
 
-  // High sweeping evergreen canopy boughs (y = 14..21m)
-  const cBough = new THREE.Color(0x3e7e4e);
-  for (let b = 0; b < 5; b++) {
-    const a = (b / 5) * Math.PI * 2 + seed;
-    const bough = new THREE.ConeGeometry(1.9, 5.2, 5);
-    bough.scale(1.0, 0.35, 0.7);
-    bough.rotateZ(1.35);
-    bough.rotateY(a);
-    bough.translate(Math.cos(a) * 2.4, 14.5 + b * 1.3, Math.sin(a) * 2.4);
-    const bc = new Float32Array(bough.attributes.position.count * 3);
-    for (let k = 0; k < bough.attributes.position.count; k++) {
-      bc[k * 3] = cBough.r;
-      bc[k * 3 + 1] = cBough.g;
-      bc[k * 3 + 2] = cBough.b;
-    }
-    bough.setAttribute('color', new THREE.BufferAttribute(bc, 3));
-    parts.push(bough);
+  // 5 massive basal buttress roots anchoring the sequoia
+  for (let r = 0; r < 5; r++) {
+    const ra = (r / 5) * Math.PI * 2 + rng() * 0.4;
+    const r0 = new THREE.Vector3(Math.cos(ra) * 1.1, 2.4, Math.sin(ra) * 1.1);
+    const r1 = new THREE.Vector3(Math.cos(ra) * 2.7, -0.3, Math.sin(ra) * 2.7);
+    parts.push(
+      fillVertexColor(
+        createLimbSegment(r0, r1, 0.55, 0.22, 5),
+        cFurrow,
+        cRidge,
+        -0.3,
+        2.4,
+      ),
+    );
   }
+
+  // 14 gnarled old-growth primary boughs (y = 11.5..22m) sweeping out & curling up at tips
+  const boughCount = 14;
+  const goldenAngle = 2.39996;
+  for (let b = 0; b < boughCount; b++) {
+    const tH = b / (boughCount - 1);
+    const y0 = 11.5 + tH * 10.2;
+    const az = b * goldenAngle + seed * 0.3;
+    const reach = 4.6 - tH * 2.1 + rng() * 1.1;
+    const start = new THREE.Vector3(
+      Math.cos(az) * 0.55,
+      y0,
+      Math.sin(az) * 0.55,
+    );
+    const mid = new THREE.Vector3(
+      Math.cos(az) * reach * 0.56,
+      y0 - 0.55 + tH * 0.7,
+      Math.sin(az) * reach * 0.56,
+    );
+    const tip = new THREE.Vector3(
+      Math.cos(az + (rng() - 0.5) * 0.22) * reach,
+      y0 - 0.1 + tH * 1.1,
+      Math.sin(az + (rng() - 0.5) * 0.22) * reach,
+    );
+    const br = 0.28 * (1 - tH * 0.45);
+    parts.push(
+      fillVertexColor(
+        createLimbSegment(start, mid, br, br * 0.62, 4),
+        cBoughWood,
+      ),
+    );
+    parts.push(
+      fillVertexColor(
+        createLimbSegment(mid, tip, br * 0.62, 0.06, 4),
+        cBoughWood,
+      ),
+    );
+
+    // Tiered horizontal scale-needle foliage shelves along mid-bough & upturned tip
+    const shelfScale = 1.65 - tH * 0.45 + rng() * 0.35;
+    parts.push(
+      createLeafSprayFan(
+        mid.clone().add(new THREE.Vector3(0, 0.22, 0)),
+        shelfScale * 1.15,
+        shelfScale * 0.36,
+        shelfScale * 1.15,
+        seed + b * 17,
+        4,
+        0.16,
+        cNeedleInner,
+        cNeedleOuter,
+      ),
+    );
+    parts.push(
+      createLeafSprayFan(
+        tip.clone().add(new THREE.Vector3(0, 0.18, 0)),
+        shelfScale,
+        shelfScale * 0.32,
+        shelfScale,
+        seed + b * 31,
+        4,
+        0.12,
+        cNeedleInner,
+        cNeedleOuter,
+      ),
+    );
+  }
+
+  // Weathered rounded old-growth sequoia dome crown at apex
+  parts.push(
+    createLeafSprayFan(
+      new THREE.Vector3(0, 22.8, 0),
+      2.6,
+      1.1,
+      2.6,
+      seed + 211,
+      6,
+      0.14,
+      cNeedleInner,
+      cNeedleOuter,
+    ),
+  );
   return mergeBufferGeometries(parts);
 }
 
 /**
  * 15. PARABOLIC WEEPING WILLOW CURTAIN TREE (Weeping Willow Marsh)
- * Sweeping parabolic boughs & curved hanging ribbon fronds z(s) = -k * s^2 (no stiff cones!).
+ * Gnarled leaning furrowed trunk with marsh roots + bifurcated arching boughs +
+ * delicate tapering leaf-curtain ribbons & lanceolate leaf-fan tufts (zero thick tubes!).
  */
 export function createWeepingWillowGeometry(seed = 631): {
   wood: THREE.BufferGeometry;
@@ -1773,47 +2210,106 @@ export function createWeepingWillowGeometry(seed = 631): {
   const woodParts: THREE.BufferGeometry[] = [];
   const folParts: THREE.BufferGeometry[] = [];
 
-  const trunk = new THREE.CylinderGeometry(0.28, 0.62, 4.4, 8, 5);
+  const cCrown = new THREE.Color(0x3e885c);
+  const cTip = new THREE.Color(0x9ce0b2);
+
+  // Slightly leaning, furrowed willow trunk
+  const leanX = (rng() - 0.5) * 0.7;
+  const leanZ = (rng() - 0.5) * 0.7;
+  const trunk = new THREE.CylinderGeometry(0.32, 0.66, 4.4, 10, 6);
   trunk.translate(0, 2.2, 0);
+  const tPos = trunk.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < tPos.count; i++) {
+    const x = tPos.getX(i);
+    const y = tPos.getY(i);
+    const z = tPos.getZ(i);
+    const t = Math.max(0, y / 4.4);
+    const ang = Math.atan2(z, x);
+    const furrow = 1.0 + 0.14 * Math.cos(5 * ang + y * 0.9 + seed);
+    const flare = y < 1.2 ? 1 + (1 - y / 1.2) * 0.35 : 1;
+    tPos.setXYZ(
+      i,
+      x * furrow * flare + leanX * t * t,
+      y,
+      z * furrow * flare + leanZ * t * t,
+    );
+  }
+  trunk.computeVertexNormals();
   woodParts.push(trunk);
 
-  for (let b = 0; b < 9; b++) {
-    const a = (b / 9) * Math.PI * 2 + rng() * 0.35;
-    const reach = 2.8 + rng() * 1.5;
-    const archCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, 3.8, 0),
-      new THREE.Vector3(
-        Math.cos(a) * reach * 0.55,
-        5.4 + rng() * 0.8,
-        Math.sin(a) * reach * 0.55,
+  // 4 flared marsh roots gripping the muddy bank
+  for (let r = 0; r < 4; r++) {
+    const ra = (r / 4) * Math.PI * 2 + rng() * 0.5;
+    woodParts.push(
+      createLimbSegment(
+        new THREE.Vector3(Math.cos(ra) * 0.28, 0.85, Math.sin(ra) * 0.28),
+        new THREE.Vector3(Math.cos(ra) * 1.45, -0.25, Math.sin(ra) * 1.45),
+        0.22,
+        0.07,
+        4,
       ),
-      new THREE.Vector3(Math.cos(a) * reach, 3.5, Math.sin(a) * reach),
-    ]);
-    woodParts.push(new THREE.TubeGeometry(archCurve, 6, 0.11, 5, false));
+    );
+  }
 
-    // Parabolic hanging ribbon strands sweeping gently outward & down
-    for (let d = 0; d < 3; d++) {
-      const dr = reach * (0.62 + d * 0.2);
-      const da = a + (d - 1) * 0.24;
-      const drapeH = 3.6 + rng() * 1.6;
+  const crownOrigin = new THREE.Vector3(leanX, 4.0, leanZ);
+  for (let b = 0; b < 9; b++) {
+    const a = (b / 9) * Math.PI * 2 + rng() * 0.32;
+    const reach = 3.0 + rng() * 1.5;
+    const pMid = new THREE.Vector3(
+      crownOrigin.x + Math.cos(a) * reach * 0.55,
+      5.5 + rng() * 0.8,
+      crownOrigin.z + Math.sin(a) * reach * 0.55,
+    );
+    const pEnd = new THREE.Vector3(
+      crownOrigin.x + Math.cos(a) * reach,
+      3.8 + rng() * 0.4,
+      crownOrigin.z + Math.sin(a) * reach,
+    );
+    woodParts.push(createLimbSegment(crownOrigin, pMid, 0.14, 0.09, 5));
+    woodParts.push(createLimbSegment(pMid, pEnd, 0.09, 0.04, 4));
+
+    // Crown foliage fan at arch crest
+    folParts.push(
+      createLeafSprayFan(
+        pMid,
+        1.05,
+        0.42,
+        1.05,
+        seed + b * 11,
+        3,
+        0.28,
+        cCrown,
+        cTip,
+      ),
+    );
+
+    // 4 delicate tapering parabolic willow curtain ribbons per bough (with subtle twist & gradient)
+    for (let d = 0; d < 4; d++) {
+      const frac = 0.42 + d * 0.19;
+      const anchor = pMid.clone().lerp(pEnd, frac);
+      const da = a + (d - 1.5) * 0.22;
+      const drapeH = 3.1 + rng() * 1.7;
+      const outX = Math.cos(da) * (0.28 + rng() * 0.25);
+      const outZ = Math.sin(da) * (0.28 + rng() * 0.25);
       const strandCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(
-          Math.cos(da) * dr * 0.85,
-          4.2,
-          Math.sin(da) * dr * 0.85,
-        ),
-        new THREE.Vector3(
-          Math.cos(da) * (dr + 0.32),
-          4.2 - drapeH * 0.48,
-          Math.sin(da) * (dr + 0.32),
-        ),
-        new THREE.Vector3(
-          Math.cos(da) * (dr + 0.12),
-          4.2 - drapeH,
-          Math.sin(da) * (dr + 0.12),
-        ),
+        anchor,
+        anchor.clone().add(new THREE.Vector3(outX, -drapeH * 0.46, outZ)),
+        anchor
+          .clone()
+          .add(new THREE.Vector3(outX * 0.65, -drapeH, outZ * 0.65)),
       ]);
-      folParts.push(new THREE.TubeGeometry(strandCurve, 6, 0.12, 4, false));
+      folParts.push(
+        createTaperedRibbon(
+          strandCurve,
+          6,
+          0.16,
+          0.022,
+          1.6 + rng() * 0.9,
+          0.22,
+          cCrown,
+          cTip,
+        ),
+      );
     }
   }
   return {
@@ -2720,4 +3216,893 @@ export function createLichtenbergVeinGeometry(
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('aDist', new THREE.Float32BufferAttribute(dists, 1));
   return geo;
+}
+
+// --- DEDICATED SILVER BIRCH & 10 BIOME-NATIVE BOTANICAL TREE SPECIES ---
+
+/**
+ * Dedicated Silver Birch (Betula pendula):
+ * Slender bowing white papery trunk (with twin-stem fork) + dark charcoal horizontal lenticels
+ * & fissured dark basal bark + ascending fine twigs + airy diamond-leaf sprays.
+ */
+export function createSilverBirchTree(seed = 211): FractalTreeGeometries {
+  const rng = createRng(seed);
+  const woodParts: THREE.BufferGeometry[] = [];
+  const foliageParts: THREE.BufferGeometry[] = [];
+
+  const cBarkWhite = new THREE.Color(0xe6e4dc);
+  const cLenticel = new THREE.Color(0x282624);
+  const cTwig = new THREE.Color(0x3a322c);
+
+  const buildStem = (
+    ox: number,
+    oz: number,
+    height: number,
+    baseR: number,
+    leanX: number,
+    leanZ: number,
+    stemSeed: number,
+  ) => {
+    const trunk = new THREE.CylinderGeometry(
+      baseR * 0.24,
+      baseR,
+      height,
+      7,
+      18,
+    );
+    trunk.translate(0, height * 0.5, 0);
+    const pos = trunk.attributes.position as THREE.BufferAttribute;
+    const cols = new Float32Array(pos.count * 3);
+    const tmp = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      const t = Math.max(0, y / height);
+      const bow = Math.pow(t, 1.75);
+      pos.setXYZ(i, ox + x + leanX * bow, y, oz + z + leanZ * bow);
+
+      // Dark fissured basal bark + crisp horizontal lenticel bands
+      const band =
+        Math.sin(y * 15.5 + stemSeed * 3.1) * Math.cos(y * 6.2 + x * 4);
+      const isDarkBase = y < 0.72;
+      const isLenticel = band > 0.66;
+      tmp.copy(isDarkBase || isLenticel ? cLenticel : cBarkWhite);
+      cols[i * 3] = tmp.r;
+      cols[i * 3 + 1] = tmp.g;
+      cols[i * 3 + 2] = tmp.b;
+    }
+    trunk.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    trunk.computeVertexNormals();
+    woodParts.push(trunk);
+
+    // Ascending fine twigs & airy diamond-leaf sprays
+    const limbCount = 8;
+    for (let l = 0; l < limbCount; l++) {
+      const t = 0.36 + (l / limbCount) * 0.58;
+      const ly = height * t;
+      const bow = Math.pow(t, 1.75);
+      const az = l * 2.39996 + stemSeed;
+      const reach = 2.1 - t * 0.9 + rng() * 0.65;
+      const start = new THREE.Vector3(ox + leanX * bow, ly, oz + leanZ * bow);
+      const mid = start
+        .clone()
+        .add(
+          new THREE.Vector3(
+            Math.cos(az) * reach * 0.55,
+            reach * 0.42,
+            Math.sin(az) * reach * 0.55,
+          ),
+        );
+      const tip = start
+        .clone()
+        .add(
+          new THREE.Vector3(
+            Math.cos(az) * reach,
+            reach * 0.25,
+            Math.sin(az) * reach,
+          ),
+        );
+      woodParts.push(
+        fillVertexColor(createLimbSegment(start, mid, 0.055, 0.028, 4), cTwig),
+      );
+      woodParts.push(
+        fillVertexColor(createLimbSegment(mid, tip, 0.028, 0.012, 3), cTwig),
+      );
+      foliageParts.push(
+        createLeafSprayFan(tip, 1.15, 0.55, 1.15, stemSeed + l * 19, 4, 0.26),
+      );
+    }
+    const apex = new THREE.Vector3(ox + leanX, height + 0.15, oz + leanZ);
+    foliageParts.push(
+      createLeafSprayFan(apex, 1.1, 0.72, 1.1, stemSeed + 101, 4, 0.2),
+    );
+  };
+
+  buildStem(
+    0,
+    0,
+    10.2 + rng() * 1.8,
+    0.2,
+    (rng() - 0.5) * 1.4,
+    (rng() - 0.5) * 1.4,
+    seed,
+  );
+  // Characteristic twin birch stem rising beside the primary trunk
+  buildStem(
+    0.26,
+    -0.18,
+    7.8 + rng() * 1.6,
+    0.14,
+    0.9 + rng() * 0.7,
+    -0.7 - rng() * 0.6,
+    seed + 37,
+  );
+
+  return {
+    wood: mergeBufferGeometries(woodParts),
+    foliage: mergeBufferGeometries(foliageParts),
+  };
+}
+
+/**
+ * 1. Leaning Coastal Palm (Coastal Cove & Coral Lagoon):
+ * Ringed fibrous trunk curving gracefully (Euler-Bernoulli bow) + 11 arching pinnate fronds.
+ */
+export function createCoastalPalmTree(seed = 811): FractalTreeGeometries {
+  const rng = createRng(seed);
+  const woodParts: THREE.BufferGeometry[] = [];
+  const foliageParts: THREE.BufferGeometry[] = [];
+
+  const totalH = 8.4 + rng() * 2.4;
+  const leanDir = rng() * Math.PI * 2;
+  const leanAmp = 1.8 + rng() * 1.5;
+
+  const trunk = new THREE.CylinderGeometry(0.16, 0.34, totalH, 8, 18);
+  trunk.translate(0, totalH * 0.5, 0);
+  const pos = trunk.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const t = Math.max(0, y / totalH);
+    const bow = leanAmp * Math.pow(t, 1.75);
+    // Ringed palm leaf-scar ridges every ~0.38m
+    const ring = 1.0 + 0.08 * Math.sin(y * 16.5);
+    pos.setXYZ(
+      i,
+      x * ring + Math.cos(leanDir) * bow,
+      y,
+      z * ring + Math.sin(leanDir) * bow,
+    );
+  }
+  trunk.computeVertexNormals();
+  woodParts.push(trunk);
+
+  const crown = new THREE.Vector3(
+    Math.cos(leanDir) * leanAmp,
+    totalH - 0.12,
+    Math.sin(leanDir) * leanAmp,
+  );
+  // 3 small coconuts tucked beneath the crownshaft
+  for (let c = 0; c < 3; c++) {
+    const ca = (c / 3) * Math.PI * 2 + rng();
+    const nut = new THREE.IcosahedronGeometry(0.14, 0);
+    nut.translate(
+      crown.x + Math.cos(ca) * 0.22,
+      crown.y - 0.22,
+      crown.z + Math.sin(ca) * 0.22,
+    );
+    woodParts.push(nut);
+  }
+
+  // 11 arching pinnate palm fronds (serrated tapered ribbons curving upward then cascading out)
+  const cInner = new THREE.Color(0x2e7648);
+  const cTip = new THREE.Color(0x74c47a);
+  const frondCount = 11;
+  for (let f = 0; f < frondCount; f++) {
+    const a = (f / frondCount) * Math.PI * 2 + (rng() - 0.5) * 0.24;
+    const isUpper = f % 2 === 0;
+    const reach = (isUpper ? 2.6 : 3.2) + rng() * 0.65;
+    const lift = isUpper ? 1.55 : 0.72;
+    const drop = isUpper ? 0.1 : -1.05;
+    const curve = new THREE.CatmullRomCurve3([
+      crown,
+      crown
+        .clone()
+        .add(
+          new THREE.Vector3(
+            Math.cos(a) * reach * 0.45,
+            lift,
+            Math.sin(a) * reach * 0.45,
+          ),
+        ),
+      crown
+        .clone()
+        .add(new THREE.Vector3(Math.cos(a) * reach, drop, Math.sin(a) * reach)),
+    ]);
+    foliageParts.push(
+      createTaperedRibbon(curve, 7, 0.72, 0.06, 0.35, 0.34, cInner, cTip),
+    );
+  }
+
+  return {
+    wood: mergeBufferGeometries(woodParts),
+    foliage: mergeBufferGeometries(foliageParts),
+  };
+}
+
+/**
+ * 2. Wind-Sculpted Cliff Cypress (Sea Stacks, Coastal Cove & Rolling Downs):
+ * Krummholz / Monterey flag-form trunk swept leeward by ocean gales + flat wind-sheared foliage pads.
+ */
+export function createWindSweptCypressTree(seed = 823): FractalTreeGeometries {
+  const rng = createRng(seed);
+  const woodParts: THREE.BufferGeometry[] = [];
+  const foliageParts: THREE.BufferGeometry[] = [];
+
+  const windDir = rng() * Math.PI * 2;
+  const wx = Math.cos(windDir);
+  const wz = Math.sin(windDir);
+
+  // Twisted leaning trunk bent permanently leeward
+  const p0 = new THREE.Vector3(0, -0.2, 0);
+  const p1 = new THREE.Vector3(wx * 0.85, 2.1, wz * 0.85);
+  const p2 = new THREE.Vector3(wx * 2.35, 3.8, wz * 2.35);
+  const p3 = new THREE.Vector3(wx * 3.6, 4.7, wz * 3.6);
+  woodParts.push(createLimbSegment(p0, p1, 0.38, 0.28, 6));
+  woodParts.push(createLimbSegment(p1, p2, 0.28, 0.19, 5));
+  woodParts.push(createLimbSegment(p2, p3, 0.19, 0.1, 4));
+
+  // Windward exposed anchoring roots
+  for (let r = 0; r < 4; r++) {
+    const ra = windDir + Math.PI + (r - 1.5) * 0.55;
+    woodParts.push(
+      createLimbSegment(
+        new THREE.Vector3(Math.cos(ra) * 0.22, 0.65, Math.sin(ra) * 0.22),
+        new THREE.Vector3(Math.cos(ra) * 1.55, -0.25, Math.sin(ra) * 1.55),
+        0.18,
+        0.05,
+        4,
+      ),
+    );
+  }
+
+  // Flag-formed leeward boughs & flat wind-sheared foliage pads
+  const boughs = 6;
+  for (let b = 0; b < boughs; b++) {
+    const anchor = b < 2 ? p1 : b < 4 ? p2 : p3;
+    const spread = (b % 2 === 0 ? 1 : -1) * (0.28 + rng() * 0.4);
+    const ba = windDir + spread;
+    const len = 1.6 + rng() * 1.3;
+    const tip = anchor
+      .clone()
+      .add(
+        new THREE.Vector3(
+          Math.cos(ba) * len,
+          0.25 + rng() * 0.35,
+          Math.sin(ba) * len,
+        ),
+      );
+    woodParts.push(createLimbSegment(anchor, tip, 0.12, 0.04, 4));
+    foliageParts.push(
+      createLeafSprayFan(tip, 1.5, 0.32, 1.5, seed + b * 23, 4, 0.06),
+    );
+  }
+  foliageParts.push(
+    createLeafSprayFan(p3, 1.65, 0.36, 1.65, seed + 177, 5, 0.05),
+  );
+
+  return {
+    wood: mergeBufferGeometries(woodParts),
+    foliage: mergeBufferGeometries(foliageParts),
+  };
+}
+
+/**
+ * 3. Jungle Buttress Banyan / Strangler Fig (Jungle River & Waterfall Gorge):
+ * Towering emergent trunk with dramatic tall plank buttress fins, hanging aerial prop roots,
+ * and broad layered tropical leaf-fan crowns.
+ */
+export function createJungleButtressTree(seed = 839): FractalTreeGeometries {
+  const rng = createRng(seed);
+  const woodParts: THREE.BufferGeometry[] = [];
+  const foliageParts: THREE.BufferGeometry[] = [];
+
+  const trunkH = 10.5 + rng() * 2.5;
+  const trunk = new THREE.CylinderGeometry(0.45, 0.85, trunkH, 10, 6);
+  trunk.translate(0, trunkH * 0.5, 0);
+  woodParts.push(trunk);
+
+  // 5 tall sculptural plank buttress fins sweeping up to y = 3.8m
+  for (let r = 0; r < 5; r++) {
+    const a = (r / 5) * Math.PI * 2 + rng() * 0.35;
+    const fin = new THREE.ConeGeometry(0.85, 4.2, 4);
+    fin.scale(0.28, 1.0, 1.85);
+    fin.rotateY(a);
+    fin.translate(Math.cos(a) * 1.15, 1.85, Math.sin(a) * 1.15);
+    woodParts.push(fin);
+  }
+
+  // Wide spreading tropical emergent limbs + hanging aerial prop roots
+  const limbCount = 7;
+  for (let l = 0; l < limbCount; l++) {
+    const a = (l / limbCount) * Math.PI * 2 + rng() * 0.35;
+    const startH = trunkH * (0.68 + (l / limbCount) * 0.28);
+    const reach = 3.8 + rng() * 2.1;
+    const start = new THREE.Vector3(0, startH, 0);
+    const mid = new THREE.Vector3(
+      Math.cos(a) * reach * 0.55,
+      startH + 0.9 + rng() * 0.7,
+      Math.sin(a) * reach * 0.55,
+    );
+    const tip = new THREE.Vector3(
+      Math.cos(a) * reach,
+      startH + 1.2 + rng() * 0.9,
+      Math.sin(a) * reach,
+    );
+    woodParts.push(createLimbSegment(start, mid, 0.24, 0.14, 5));
+    woodParts.push(createLimbSegment(mid, tip, 0.14, 0.06, 4));
+
+    // Hanging aerial banyan prop root descending from mid-limb down to the jungle floor!
+    if (l % 2 === 0) {
+      const groundPt = new THREE.Vector3(
+        mid.x + (rng() - 0.5) * 0.65,
+        -0.25,
+        mid.z + (rng() - 0.5) * 0.65,
+      );
+      woodParts.push(createLimbSegment(mid, groundPt, 0.065, 0.09, 4));
+    }
+
+    foliageParts.push(
+      createLeafSprayFan(mid, 1.85, 0.65, 1.85, seed + l * 17, 4, 0.18),
+    );
+    foliageParts.push(
+      createLeafSprayFan(tip, 2.05, 0.7, 2.05, seed + l * 31, 5, 0.2),
+    );
+  }
+
+  return {
+    wood: mergeBufferGeometries(woodParts),
+    foliage: mergeBufferGeometries(foliageParts),
+  };
+}
+
+/**
+ * 4. Stilt-Root Coastal Mangrove (Jungle River, Coral Lagoon & Mist Bayou):
+ * Tangled arching prop/stilt root cage lifting the trunk above the waterline + glossy leaf fans.
+ */
+export function createStiltMangroveTree(seed = 853): FractalTreeGeometries {
+  const rng = createRng(seed);
+  const woodParts: THREE.BufferGeometry[] = [];
+  const foliageParts: THREE.BufferGeometry[] = [];
+
+  // Elevated central trunk perched atop the stilt-root cage
+  const baseH = 1.65;
+  const topH = 4.9 + rng() * 1.3;
+  woodParts.push(
+    createLimbSegment(
+      new THREE.Vector3(0, baseH, 0),
+      new THREE.Vector3((rng() - 0.5) * 0.4, topH, (rng() - 0.5) * 0.4),
+      0.24,
+      0.14,
+      5,
+    ),
+  );
+
+  // 9 arching aerial prop/stilt roots plunging gracefully into the water
+  const stiltCount = 9;
+  for (let s = 0; s < stiltCount; s++) {
+    const a = (s / stiltCount) * Math.PI * 2 + (rng() - 0.5) * 0.25;
+    const attachH = baseH + 0.15 + rng() * 1.15;
+    const reach = 1.45 + rng() * 1.1;
+    const p0 = new THREE.Vector3(
+      Math.cos(a) * 0.16,
+      attachH,
+      Math.sin(a) * 0.16,
+    );
+    const p1 = new THREE.Vector3(
+      Math.cos(a) * reach * 0.65,
+      attachH * 0.62,
+      Math.sin(a) * reach * 0.65,
+    );
+    const p2 = new THREE.Vector3(
+      Math.cos(a) * reach,
+      -0.55,
+      Math.sin(a) * reach,
+    );
+    woodParts.push(createLimbSegment(p0, p1, 0.085, 0.065, 4));
+    woodParts.push(createLimbSegment(p1, p2, 0.065, 0.05, 4));
+  }
+
+  // Dense layered coastal mangrove canopy sprays
+  const boughs = 6;
+  for (let b = 0; b < boughs; b++) {
+    const a = (b / boughs) * Math.PI * 2 + rng() * 0.4;
+    const reach = 2.0 + rng() * 1.0;
+    const start = new THREE.Vector3(0, topH - 0.6 + (b % 2) * 0.4, 0);
+    const tip = new THREE.Vector3(
+      Math.cos(a) * reach,
+      topH + 0.45 + rng() * 0.55,
+      Math.sin(a) * reach,
+    );
+    woodParts.push(createLimbSegment(start, tip, 0.1, 0.04, 4));
+    foliageParts.push(
+      createLeafSprayFan(tip, 1.5, 0.58, 1.5, seed + b * 23, 4, 0.16),
+    );
+  }
+  foliageParts.push(
+    createLeafSprayFan(
+      new THREE.Vector3(0, topH + 0.85, 0),
+      1.65,
+      0.65,
+      1.65,
+      seed + 131,
+      5,
+      0.14,
+    ),
+  );
+
+  return {
+    wood: mergeBufferGeometries(woodParts),
+    foliage: mergeBufferGeometries(foliageParts),
+  };
+}
+
+/**
+ * 5. Flat-Topped Umbrella Acacia (Golden Steppe):
+ * V-forked multi-stem savanna trunk fanning into a crisp, flat, airy layered umbrella canopy.
+ */
+export function createUmbrellaAcaciaTree(seed = 863): FractalTreeGeometries {
+  const rng = createRng(seed);
+  const woodParts: THREE.BufferGeometry[] = [];
+  const foliageParts: THREE.BufferGeometry[] = [];
+
+  const forkPt = new THREE.Vector3(
+    (rng() - 0.5) * 0.3,
+    2.3,
+    (rng() - 0.5) * 0.3,
+  );
+  woodParts.push(
+    createLimbSegment(new THREE.Vector3(0, -0.15, 0), forkPt, 0.32, 0.24, 6),
+  );
+
+  const canopyY = 6.2 + rng() * 0.9;
+  const stemCount = 5;
+  for (let s = 0; s < stemCount; s++) {
+    const a = (s / stemCount) * Math.PI * 2 + rng() * 0.35;
+    const reach = 3.4 + rng() * 1.4;
+    const elbow = new THREE.Vector3(
+      forkPt.x + Math.cos(a) * reach * 0.45,
+      4.5 + rng() * 0.45,
+      forkPt.z + Math.sin(a) * reach * 0.45,
+    );
+    const tip = new THREE.Vector3(
+      forkPt.x + Math.cos(a) * reach,
+      canopyY + (rng() - 0.5) * 0.25,
+      forkPt.z + Math.sin(a) * reach,
+    );
+    woodParts.push(createLimbSegment(forkPt, elbow, 0.14, 0.085, 5));
+    woodParts.push(createLimbSegment(elbow, tip, 0.085, 0.035, 4));
+
+    // Crisp, flat horizontal umbrella canopy shelves
+    foliageParts.push(
+      createLeafSprayFan(tip, 2.15, 0.26, 2.15, seed + s * 19, 5, 0.04),
+    );
+  }
+  foliageParts.push(
+    createLeafSprayFan(
+      new THREE.Vector3(forkPt.x, canopyY + 0.18, forkPt.z),
+      2.4,
+      0.28,
+      2.4,
+      seed + 149,
+      5,
+      0.04,
+    ),
+  );
+
+  return {
+    wood: mergeBufferGeometries(woodParts),
+    foliage: mergeBufferGeometries(foliageParts),
+  };
+}
+
+/**
+ * 6. Twisted High-Desert Juniper / Ancient Bristlecone (Canyon, Quarry, Peaks, Moor):
+ * Spiral-grained cedar & bleached-wood trunk (theta_twist(y) = k*y) + gnarled low boughs
+ * + bleached deadwood spire + tufted blue-green scale-needle pads.
+ */
+export function createGnarledJuniperTree(seed = 877): FractalTreeGeometries {
+  const rng = createRng(seed);
+  const woodParts: THREE.BufferGeometry[] = [];
+  const foliageParts: THREE.BufferGeometry[] = [];
+
+  const cCedar = new THREE.Color(0x6e4e3a);
+  const cBleached = new THREE.Color(0xc2bbb0);
+
+  const trunkH = 3.8 + rng() * 1.1;
+  const trunk = new THREE.CylinderGeometry(0.14, 0.36, trunkH, 9, 10);
+  trunk.translate(0, trunkH * 0.5, 0);
+  const pos = trunk.attributes.position as THREE.BufferAttribute;
+  const cols = new Float32Array(pos.count * 3);
+  const tmp = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const ang = Math.atan2(z, x);
+    const r = Math.hypot(x, z);
+    const spiral = Math.cos(3 * ang + y * 2.1 + seed);
+    const nr = r * (1.0 + 0.24 * spiral);
+    pos.setXYZ(
+      i,
+      Math.cos(ang) * nr + Math.sin(y * 0.9) * 0.32,
+      y,
+      Math.sin(ang) * nr + Math.cos(y * 0.7) * 0.22,
+    );
+    tmp.copy(spiral > 0.25 ? cBleached : cCedar);
+    cols[i * 3] = tmp.r;
+    cols[i * 3 + 1] = tmp.g;
+    cols[i * 3 + 2] = tmp.b;
+  }
+  trunk.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  trunk.computeVertexNormals();
+  woodParts.push(trunk);
+
+  // Bleached deadwood bristlecone spire jutting above the living crown
+  woodParts.push(
+    fillVertexColor(
+      createLimbSegment(
+        new THREE.Vector3(0.15, trunkH - 0.5, 0.1),
+        new THREE.Vector3(0.55, trunkH + 1.45, -0.35),
+        0.11,
+        0.025,
+        4,
+      ),
+      cBleached,
+    ),
+  );
+
+  // Gnarled low spreading boughs & tufted scale-needle pads
+  for (let b = 0; b < 5; b++) {
+    const a = (b / 5) * Math.PI * 2 + rng() * 0.4;
+    const y0 = 1.6 + b * 0.45;
+    const reach = 1.7 + rng() * 1.1;
+    const p0 = new THREE.Vector3(0, y0, 0);
+    const p1 = new THREE.Vector3(
+      Math.cos(a) * reach * 0.55,
+      y0 + 0.45,
+      Math.sin(a) * reach * 0.55,
+    );
+    const p2 = new THREE.Vector3(
+      Math.cos(a + 0.22) * reach,
+      y0 + 0.3 + rng() * 0.45,
+      Math.sin(a + 0.22) * reach,
+    );
+    woodParts.push(
+      fillVertexColor(createLimbSegment(p0, p1, 0.12, 0.075, 4), cCedar),
+    );
+    woodParts.push(
+      fillVertexColor(createLimbSegment(p1, p2, 0.075, 0.03, 4), cCedar),
+    );
+    foliageParts.push(
+      createLeafSprayFan(p2, 1.25, 0.36, 1.25, seed + b * 29, 4, 0.12),
+    );
+  }
+
+  return {
+    wood: mergeBufferGeometries(woodParts),
+    foliage: mergeBufferGeometries(foliageParts),
+  };
+}
+
+/**
+ * 7. Moonlit Weeping Sakura / Cherry (Bamboo Hollow fringes, Willow Marsh, Ruins):
+ * Dark horizontal-lenticel gnarled cherry trunk splitting low into wide spreading boughs
+ * draped with airy moonlit shell-pink & ivory blossom petal-cloud fans.
+ */
+export function createSakuraTree(seed = 887): FractalTreeGeometries {
+  const rng = createRng(seed);
+  const woodParts: THREE.BufferGeometry[] = [];
+  const foliageParts: THREE.BufferGeometry[] = [];
+
+  const cPetalInner = new THREE.Color(0xd88ca4);
+  const cPetalOuter = new THREE.Color(0xfae8ef);
+
+  const fork = new THREE.Vector3(
+    (rng() - 0.5) * 0.35,
+    2.2,
+    (rng() - 0.5) * 0.35,
+  );
+  woodParts.push(
+    createLimbSegment(new THREE.Vector3(0, -0.15, 0), fork, 0.34, 0.24, 6),
+  );
+
+  const boughs = 6;
+  for (let b = 0; b < boughs; b++) {
+    const a = (b / boughs) * Math.PI * 2 + rng() * 0.35;
+    const reach = 3.2 + rng() * 1.4;
+    const mid = new THREE.Vector3(
+      fork.x + Math.cos(a) * reach * 0.55,
+      3.9 + rng() * 0.7,
+      fork.z + Math.sin(a) * reach * 0.55,
+    );
+    const tip = new THREE.Vector3(
+      fork.x + Math.cos(a + 0.18) * reach,
+      4.3 + rng() * 0.65,
+      fork.z + Math.sin(a + 0.18) * reach,
+    );
+    woodParts.push(createLimbSegment(fork, mid, 0.16, 0.095, 5));
+    woodParts.push(createLimbSegment(mid, tip, 0.095, 0.04, 4));
+
+    foliageParts.push(
+      createLeafSprayFan(
+        mid.clone().add(new THREE.Vector3(0, 0.3, 0)),
+        1.75,
+        0.52,
+        1.75,
+        seed + b * 17,
+        5,
+        0.24,
+        cPetalInner,
+        cPetalOuter,
+      ),
+    );
+    foliageParts.push(
+      createLeafSprayFan(
+        tip,
+        1.85,
+        0.55,
+        1.85,
+        seed + b * 31,
+        5,
+        0.28,
+        cPetalInner,
+        cPetalOuter,
+      ),
+    );
+  }
+
+  return {
+    wood: mergeBufferGeometries(woodParts),
+    foliage: mergeBufferGeometries(foliageParts),
+  };
+}
+
+/**
+ * 8. Ancient Sprawling Live Oak (Mist Bayou banks, Forest Clearing, Ancient Ruins):
+ * Massive low-crotched cathedral oak with thick sinuous limbs arching outward and dipping
+ * low before rising again + fluted root claws + wide horizontal evergreen leaf tiers.
+ */
+export function createGnarledLiveOakTree(seed = 907): FractalTreeGeometries {
+  const rng = createRng(seed);
+  const woodParts: THREE.BufferGeometry[] = [];
+  const foliageParts: THREE.BufferGeometry[] = [];
+
+  const crotch = new THREE.Vector3(0, 2.35, 0);
+  woodParts.push(
+    createLimbSegment(new THREE.Vector3(0, -0.2, 0), crotch, 0.62, 0.48, 7),
+  );
+
+  // 5 heavy surface root claws
+  for (let r = 0; r < 5; r++) {
+    const a = (r / 5) * Math.PI * 2 + rng() * 0.4;
+    woodParts.push(
+      createLimbSegment(
+        new THREE.Vector3(Math.cos(a) * 0.38, 0.95, Math.sin(a) * 0.38),
+        new THREE.Vector3(Math.cos(a) * 2.1, -0.25, Math.sin(a) * 2.1),
+        0.3,
+        0.09,
+        5,
+      ),
+    );
+  }
+
+  // 6 massive sinuous sprawling cathedral limbs dipping low then lifting at the outer crown
+  for (let l = 0; l < 6; l++) {
+    const a = (l / 6) * Math.PI * 2 + rng() * 0.35;
+    const reach = 4.6 + rng() * 1.6;
+    const p1 = new THREE.Vector3(
+      Math.cos(a) * reach * 0.42,
+      3.5 + rng() * 0.7,
+      Math.sin(a) * reach * 0.42,
+    );
+    const p2 = new THREE.Vector3(
+      Math.cos(a + 0.14) * reach * 0.76,
+      2.6 + rng() * 0.6,
+      Math.sin(a + 0.14) * reach * 0.76,
+    );
+    const p3 = new THREE.Vector3(
+      Math.cos(a + 0.2) * reach,
+      3.9 + rng() * 0.8,
+      Math.sin(a + 0.2) * reach,
+    );
+    woodParts.push(createLimbSegment(crotch, p1, 0.28, 0.19, 5));
+    woodParts.push(createLimbSegment(p1, p2, 0.19, 0.13, 5));
+    woodParts.push(createLimbSegment(p2, p3, 0.13, 0.055, 4));
+
+    foliageParts.push(
+      createLeafSprayFan(
+        p1.clone().add(new THREE.Vector3(0, 0.85, 0)),
+        2.1,
+        0.65,
+        2.1,
+        seed + l * 13,
+        4,
+        0.16,
+      ),
+    );
+    foliageParts.push(
+      createLeafSprayFan(
+        p3.clone().add(new THREE.Vector3(0, 0.45, 0)),
+        2.25,
+        0.68,
+        2.25,
+        seed + l * 29,
+        5,
+        0.18,
+      ),
+    );
+  }
+  foliageParts.push(
+    createLeafSprayFan(
+      new THREE.Vector3(0, 5.2, 0),
+      2.7,
+      0.85,
+      2.7,
+      seed + 193,
+      5,
+      0.14,
+    ),
+  );
+
+  return {
+    wood: mergeBufferGeometries(woodParts),
+    foliage: mergeBufferGeometries(foliageParts),
+  };
+}
+
+/**
+ * 9. Tiered Autumn / Japanese Maple (Waterfall Gorge, Silver Birch Grove, Quarry rim):
+ * Graceful sinuous multi-stemmed trunk supporting horizontal layered palmate leaf plates
+ * shaded in deep nocturnal crimson, russet, and ember-gold.
+ */
+export function createAutumnMapleTree(seed = 919): FractalTreeGeometries {
+  const rng = createRng(seed);
+  const woodParts: THREE.BufferGeometry[] = [];
+  const foliageParts: THREE.BufferGeometry[] = [];
+
+  const cDeep = new THREE.Color(0x8e2424);
+  const cEmber = new THREE.Color(0xe66e38);
+
+  for (let st = 0; st < 2; st++) {
+    const sa = st * 2.7 + rng() * 0.6;
+    const base = new THREE.Vector3(
+      Math.cos(sa) * 0.14,
+      -0.1,
+      Math.sin(sa) * 0.14,
+    );
+    const mid = new THREE.Vector3(
+      Math.cos(sa) * 0.75,
+      2.0 + st * 0.45,
+      Math.sin(sa) * 0.75,
+    );
+    const top = new THREE.Vector3(
+      Math.cos(sa + 0.35) * 1.4,
+      3.8 + st * 0.6,
+      Math.sin(sa + 0.35) * 1.4,
+    );
+    woodParts.push(createLimbSegment(base, mid, 0.18, 0.11, 5));
+    woodParts.push(createLimbSegment(mid, top, 0.11, 0.055, 4));
+
+    // Tiered horizontal palmate leaf plates
+    for (let b = 0; b < 4; b++) {
+      const a = sa + (b - 1.5) * 0.95 + rng() * 0.25;
+      const reach = 1.65 + rng() * 0.95;
+      const anchor = b < 2 ? mid : top;
+      const tip = anchor
+        .clone()
+        .add(
+          new THREE.Vector3(
+            Math.cos(a) * reach,
+            0.35 + rng() * 0.35,
+            Math.sin(a) * reach,
+          ),
+        );
+      woodParts.push(createLimbSegment(anchor, tip, 0.065, 0.025, 4));
+      foliageParts.push(
+        createLeafSprayFan(
+          tip,
+          1.45,
+          0.26,
+          1.45,
+          seed + st * 47 + b * 17,
+          5,
+          0.12,
+          cDeep,
+          cEmber,
+        ),
+      );
+    }
+  }
+
+  return {
+    wood: mergeBufferGeometries(woodParts),
+    foliage: mergeBufferGeometries(foliageParts),
+  };
+}
+
+/**
+ * 10. Golden Subalpine Larch (Alpine Peaks, Cloud Sea, Glacier fringe):
+ * Straight scaly-barked high-altitude conifer with gracefully upturned feathery needle sprays
+ * glowing in pale moonlit gold-ochre.
+ */
+export function createAlpineLarchTree(seed = 937): FractalTreeGeometries {
+  const rng = createRng(seed);
+  const woodParts: THREE.BufferGeometry[] = [];
+  const foliageParts: THREE.BufferGeometry[] = [];
+
+  const cInner = new THREE.Color(0x9a7828);
+  const cGold = new THREE.Color(0xe8c860);
+
+  const totalH = 9.2 + rng() * 2.0;
+  const trunk = new THREE.CylinderGeometry(0.05, 0.26, totalH, 6, 8);
+  trunk.translate(0, totalH * 0.5, 0);
+  woodParts.push(trunk);
+
+  const tiers = 7;
+  for (let t = 0; t < tiers; t++) {
+    const frac = 0.24 + (t / (tiers - 1)) * 0.7;
+    const y0 = totalH * frac;
+    const reach = 2.35 - frac * 1.55 + rng() * 0.35;
+    const boughs = t < tiers - 2 ? 4 : 3;
+    for (let b = 0; b < boughs; b++) {
+      const a = (b / boughs) * Math.PI * 2 + t * 1.15 + rng() * 0.25;
+      const start = new THREE.Vector3(0, y0, 0);
+      const mid = new THREE.Vector3(
+        Math.cos(a) * reach * 0.55,
+        y0 - 0.18,
+        Math.sin(a) * reach * 0.55,
+      );
+      const tip = new THREE.Vector3(
+        Math.cos(a) * reach,
+        y0 + 0.16, // gracefully upturned larch tip
+        Math.sin(a) * reach,
+      );
+      woodParts.push(createLimbSegment(start, mid, 0.065, 0.035, 4));
+      woodParts.push(createLimbSegment(mid, tip, 0.035, 0.015, 3));
+      foliageParts.push(
+        createLeafSprayFan(
+          tip,
+          0.95,
+          0.26,
+          0.95,
+          seed + t * 23 + b * 11,
+          4,
+          0.08,
+          cInner,
+          cGold,
+        ),
+      );
+    }
+  }
+  foliageParts.push(
+    createLeafSprayFan(
+      new THREE.Vector3(0, totalH + 0.1, 0),
+      0.75,
+      0.85,
+      0.75,
+      seed + 181,
+      4,
+      0.06,
+      cInner,
+      cGold,
+    ),
+  );
+
+  return {
+    wood: mergeBufferGeometries(woodParts),
+    foliage: mergeBufferGeometries(foliageParts),
+  };
 }
