@@ -112,8 +112,9 @@ export class ForestEngine {
   private currentRain = 0;
   private currentPollen = 0.16;
 
-  // Bounded Ornstein-Uhlenbeck + harmonic ASCII cell-size breathing (6.0px .. 12.5px)
-  private cellSizeCss = 9.0;
+  // Finer, denser Ornstein-Uhlenbeck + harmonic ASCII cell-size breathing
+  // Desktop: 5.2px..8.8px (mean 6.8px); Mobile: 4.4px..6.8px (mean 5.4px)
+  private cellSizeCss = 6.6;
   private cellSizeVel = 0;
 
   // V19: Restrained pre-ASCII 3D world concentric ripple scheduler (between 3D scene & ASCII layer)
@@ -233,7 +234,7 @@ export class ForestEngine {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(width, height, false);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.24;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
@@ -465,7 +466,7 @@ export class ForestEngine {
       ? HUD_CELL_CSS_COMPACT
       : HUD_CELL_CSS_DESKTOP;
 
-    const maxDpr = this.isMobileGpu ? 1.5 : 2;
+    const maxDpr = this.isMobileGpu ? 1.75 : 2;
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
@@ -473,8 +474,8 @@ export class ForestEngine {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
 
-    // Responsive 3D & temporal render-target scale for 60 FPS on phones and Retina desktops
-    const rtScale = this.isMobileGpu ? 0.42 : 0.5;
+    // Responsive 3D & temporal render-target scale for crisp higher-density ASCII on phones & desktops
+    const rtScale = this.isMobileGpu ? 0.55 : 0.55;
     const rtW = Math.max(2, Math.floor(width * rtScale));
     const rtH = Math.max(2, Math.floor(height * rtScale));
     this.sceneRT.setSize(rtW, rtH);
@@ -537,20 +538,25 @@ export class ForestEngine {
       }
     }
 
-    // 2. Bounded Ornstein-Uhlenbeck + Harmonic ASCII Cell-Size Breathing (6.0px .. 12.5px)
-    const meanCell = 8.9;
+    // 2. Finer, denser Ornstein-Uhlenbeck + Harmonic ASCII Cell-Size Breathing
+    const meanCell = this.isMobileGpu ? 5.4 : 6.8;
+    const minCell = this.isMobileGpu ? 4.4 : 5.2;
+    const maxCell = this.isMobileGpu ? 6.8 : 8.8;
+    const harmonicAmp = this.isMobileGpu ? 1.05 : 1.55;
     const harmonicTarget =
       meanCell +
-      Math.sin(this.elapsed * 0.085) * Math.cos(this.elapsed * 0.037) * 2.4;
+      Math.sin(this.elapsed * 0.085) *
+        Math.cos(this.elapsed * 0.037) *
+        harmonicAmp;
     const ouAccel =
-      (harmonicTarget - this.cellSizeCss) * 0.32 -
-      this.cellSizeVel * 0.85 +
-      (Math.random() - 0.5) * 0.45;
+      (harmonicTarget - this.cellSizeCss) * 0.34 -
+      this.cellSizeVel * 0.88 +
+      (Math.random() - 0.5) * 0.32;
     this.cellSizeVel += ouAccel * delta;
     this.cellSizeCss = THREE.MathUtils.clamp(
       this.cellSizeCss + this.cellSizeVel * delta,
-      6.0,
-      12.5,
+      minCell,
+      maxCell,
     );
     const dpr = this.renderer.getPixelRatio();
     this.postMaterial.uniforms.uCellSize.value = this.cellSizeCss * dpr;

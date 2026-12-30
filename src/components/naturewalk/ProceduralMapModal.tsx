@@ -45,6 +45,15 @@ export function ProceduralMapModal({
 }: ProceduralMapModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<Map3DRenderer | null>(null);
+  const initialZoneRef = useRef(currentZoneIndex);
+  initialZoneRef.current = currentZoneIndex;
+  const mapTouchRef = useRef<{
+    id: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
+  const lastMapTouchEndRef = useRef(0);
   const [dims, setDims] = useState({ w: 1280, h: 800 });
   const [hoveredZone, setHoveredZone] = useState<number | null>(null);
 
@@ -368,7 +377,8 @@ export function ProceduralMapModal({
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const curNode = mapData.nodes[currentZoneIndex] ?? mapData.nodes[0];
+    const initIdx = initialZoneRef.current;
+    const curNode = mapData.nodes[initIdx] ?? mapData.nodes[0];
     const calNode =
       mapData.nodes.find((n) => n.meta.id === 'caldera') ?? mapData.nodes[0];
     const lagNode =
@@ -389,14 +399,14 @@ export function ProceduralMapModal({
       lagoonU: (lagNode.col + 0.5) / cols,
       lagoonV: (lagNode.row + 0.5) / rows,
     });
-    mapRenderer.setState(hoveredZone, currentZoneIndex);
+    mapRenderer.setState(null, initIdx);
     rendererRef.current = mapRenderer;
 
     return () => {
       mapRenderer.dispose();
       rendererRef.current = null;
     };
-  }, [open, mapData, currentZoneIndex, hoveredZone]);
+  }, [open, mapData]);
 
   useEffect(() => {
     rendererRef.current?.setState(hoveredZone, currentZoneIndex);
@@ -439,18 +449,54 @@ export function ProceduralMapModal({
           ref={canvasRef}
           tabIndex={0}
           aria-label="Interactive 3D terrain map — click anywhere to teleport"
+          onPointerDown={(e) => {
+            if (e.pointerType === 'touch') {
+              mapTouchRef.current = {
+                id: e.pointerId,
+                startX: e.clientX,
+                startY: e.clientY,
+                moved: false,
+              };
+            }
+          }}
           onPointerMove={(e) => {
             const rect = e.currentTarget.getBoundingClientRect();
             const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
             const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
             rendererRef.current?.setPointerTilt(nx, ny);
+            if (e.pointerType === 'touch') {
+              const t = mapTouchRef.current;
+              if (
+                t &&
+                t.id === e.pointerId &&
+                Math.hypot(e.clientX - t.startX, e.clientY - t.startY) > 16
+              ) {
+                t.moved = true;
+              }
+            }
             setHoveredZone(getZoneFromClient(e.clientX, e.clientY, rect));
+          }}
+          onPointerUp={(e) => {
+            if (e.pointerType === 'touch') {
+              lastMapTouchEndRef.current = performance.now();
+              const t = mapTouchRef.current;
+              mapTouchRef.current = null;
+              if (t && t.id === e.pointerId && !t.moved) {
+                const z = getZoneFromClient(
+                  e.clientX,
+                  e.clientY,
+                  e.currentTarget.getBoundingClientRect(),
+                );
+                if (z !== null) onSelectZone(z);
+              }
+            }
           }}
           onPointerLeave={() => {
             rendererRef.current?.setPointerTilt(0, 0);
             setHoveredZone(null);
           }}
           onClick={(e) => {
+            if (performance.now() - lastMapTouchEndRef.current < 450) return;
             const z = getZoneFromClient(
               e.clientX,
               e.clientY,

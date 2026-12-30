@@ -41,7 +41,8 @@ export function NatureWalkCanvas() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<ForestEngine | null>(null);
 
-  // Touch drag-to-look vs short tap-to-pause tracking
+  // Touch drag-to-look vs short tap-to-pause tracking (+ synthetic click dedup for iOS Safari)
+  const lastTouchEndRef = useRef(0);
   const touchRef = useRef<{
     id: number;
     startX: number;
@@ -193,13 +194,15 @@ export function NatureWalkCanvas() {
       const dy = e.clientY - t.lastY;
       t.lastX = e.clientX;
       t.lastY = e.clientY;
-      if (Math.hypot(e.clientX - t.startX, e.clientY - t.startY) > 8) {
+      if (Math.hypot(e.clientX - t.startX, e.clientY - t.startY) > 18) {
         t.moved = true;
       }
-      engineRef.current?.onTouchDragLook(
-        dx / Math.max(240, window.innerWidth),
-        dy / Math.max(240, window.innerHeight),
-      );
+      if (t.moved) {
+        engineRef.current?.onTouchDragLook(
+          dx / Math.max(240, window.innerWidth),
+          dy / Math.max(240, window.innerHeight),
+        );
+      }
       return;
     }
     engineRef.current?.onPointerMove(e.clientX, e.clientY);
@@ -208,11 +211,12 @@ export function NatureWalkCanvas() {
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (mapOpen) return;
     if (e.pointerType === 'touch') {
+      lastTouchEndRef.current = performance.now();
       const t = touchRef.current;
       touchRef.current = null;
       if (!t || t.id !== e.pointerId) return;
       const elapsed = performance.now() - t.startTime;
-      if (!t.moved && elapsed < 260) {
+      if (!t.moved && elapsed < 420) {
         handleTogglePlay();
       } else {
         engineRef.current?.releaseTouchLook();
@@ -220,11 +224,19 @@ export function NatureWalkCanvas() {
     }
   };
 
-  // Exact pixel-locked accessible hit-targets aligned over WebGL ASCII [ MAP ], [ SOUND ], [ ART ]
+  const handlePointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') {
+      lastTouchEndRef.current = performance.now();
+      touchRef.current = null;
+      engineRef.current?.releaseTouchLook();
+    }
+  };
+
+  // Exact pixel-centered accessible hit-targets aligned over WebGL ASCII [ MAP ], [ SOUND ], [ ART ]
   const cell = hud.hudCellCss || HUD_CELL_CSS_DESKTOP;
   const compact = hud.isCompact;
   const marginCells = compact ? 1 : 2;
-  const gapCells = compact ? 1 : 2;
+  const gapCells = 2;
   const { mapLabel, soundLabel, exitLabel } = HudGrid.getButtonLabels(
     mapOpen,
     hud.soundEnabled,
@@ -232,14 +244,35 @@ export function NatureWalkCanvas() {
     compact,
   );
 
-  const hitTop = Math.max(0, safeTopPx + cell * 0.3);
-  const hitHeight = compact ? 44 : Math.max(26, cell * 2.5);
-  const exitRight = Math.max(4, (marginCells - 0.5) * cell);
+  // Exact visual cell center of each button measured from the right edge (matches HudGrid!)
+  const exitCenterFromRight = (marginCells + exitLabel.length * 0.5) * cell;
+  const soundCenterFromRight =
+    (marginCells + exitLabel.length + gapCells + soundLabel.length * 0.5) *
+    cell;
+  const mapCenterFromRight =
+    (marginCells +
+      exitLabel.length +
+      gapCells +
+      soundLabel.length +
+      gapCells +
+      mapLabel.length * 0.5) *
+    cell;
+
+  const hitTop = Math.max(0, safeTopPx + cell * 0.2);
+  const hitHeight = compact ? 44 : Math.max(28, cell * 2.6);
   const exitWidth = Math.max(compact ? 42 : 0, (exitLabel.length + 1) * cell);
-  const soundRight = exitRight + exitWidth + (gapCells - 0.5) * cell;
-  const soundWidth = Math.max(compact ? 42 : 0, (soundLabel.length + 1) * cell);
-  const mapRight = soundRight + soundWidth + (gapCells - 0.5) * cell;
+  const soundWidth = Math.max(compact ? 38 : 0, (soundLabel.length + 1) * cell);
   const mapWidth = Math.max(compact ? 44 : 0, (mapLabel.length + 1) * cell);
+
+  const exitRight = Math.max(2, exitCenterFromRight - exitWidth * 0.5);
+  const soundRight = Math.max(
+    exitRight + exitWidth + 2,
+    soundCenterFromRight - soundWidth * 0.5,
+  );
+  const mapRight = Math.max(
+    soundRight + soundWidth + 2,
+    mapCenterFromRight - mapWidth * 0.5,
+  );
 
   return (
     <main
@@ -248,12 +281,15 @@ export function NatureWalkCanvas() {
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !mapOpen) {
           handleTogglePlay();
         }
       }}
       onClick={(e) => {
+        // Ignore synthetic click events fired after touch pointerUp on iOS Safari / Android
+        if (performance.now() - lastTouchEndRef.current < 500) return;
         if ((e.nativeEvent as PointerEvent).pointerType === 'touch') return;
         handleTogglePlay();
       }}
