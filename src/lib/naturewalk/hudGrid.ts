@@ -388,8 +388,8 @@ export class HudGrid {
     if (input.compact) {
       lines.push({
         text: `L${String(input.loopCount).padStart(2, '0')} · ${input.weatherLabel}`,
-        role: ROLE_META,
-        alpha: 215,
+        role: ROLE_CODE,
+        alpha: 158,
       });
     }
     for (let i = 0; i < eqCount; i++) {
@@ -397,18 +397,18 @@ export class HudGrid {
       lines.push({
         text: prefix + input.formulas[i],
         role: ROLE_FORMULA,
-        alpha: 228 - i * 8,
+        alpha: 174 - i * 6,
       });
     }
     lines.push({
       text: `♪ ${input.musicLine}`,
       role: ROLE_MUSIC,
-      alpha: 212,
+      alpha: 164,
     });
     lines.push({
       text: `> ${input.streamLine}`,
       role: ROLE_CODE,
-      alpha: 198,
+      alpha: 154,
     });
 
     const bottomMargin = Math.max(1, Math.min(7, 1 + input.bottomRowOffset));
@@ -424,6 +424,7 @@ export class HudGrid {
         lines[i].role,
         maxBodyCol,
         lines[i].alpha,
+        false,
       );
     }
 
