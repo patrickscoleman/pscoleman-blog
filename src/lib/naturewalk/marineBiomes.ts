@@ -848,7 +848,7 @@ export function createMarineWildlifeSystem(
   group.add(whaleFrothMesh);
   disposables.push(frothGeo, frothMat);
 
-  let whaleCycle = 3.0;
+  let whaleCycle = 14 + Math.random() * 14;
   let whaleExitSplashed = false;
   let whaleReentrySplashed = false;
   let whaleSplashAge = 99;
@@ -877,7 +877,7 @@ export function createMarineWildlifeSystem(
       // Ballistic humpback whale breach arc with rolled splash-down re-entry & massive froth plume!
       whaleCycle -= delta;
       if (whaleCycle <= -4.5) {
-        whaleCycle = 12 + Math.random() * 6;
+        whaleCycle = 34 + Math.random() * 28;
         whaleExitSplashed = false;
         whaleReentrySplashed = false;
       }
