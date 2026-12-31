@@ -168,16 +168,16 @@ const TEMPORAL_FRAGMENT_SHADER = /* glsl */ `
     vec3 prev = texture2D(tPrevious, vUv).rgb;
 
     float patchTempo = fbm(vUv * vec2(3.2, 2.4) + vec2(uTime * 0.06, -uTime * 0.03));
-    float depthSpeed = mix(8.5, 2.1, smoothstep(0.12, 0.82, vUv.y));
-    float rate = depthSpeed * (0.55 + patchTempo * 0.95);
+    float depthSpeed = mix(18.0, 10.5, smoothstep(0.12, 0.82, vUv.y));
+    float rate = depthSpeed * (0.72 + patchTempo * 0.56);
 
     float currLum = dot(curr, vec3(0.299, 0.587, 0.114));
     float prevLum = dot(prev, vec3(0.299, 0.587, 0.114));
-    float flashBoost = smoothstep(0.55, 0.95, currLum) * 10.0;
+    float flashBoost = smoothstep(0.50, 0.92, currLum) * 14.0;
 
     float diff = abs(currLum - prevLum);
-    float settle = smoothstep(0.008, 0.06, diff);
-    float alpha = 1.0 - exp(-uDelta * (rate * (0.35 + 0.65 * settle) + flashBoost));
+    float settle = smoothstep(0.006, 0.038, diff);
+    float alpha = 1.0 - exp(-uDelta * (rate * (0.48 + 0.52 * settle) + settle * 14.0 + flashBoost));
 
     // V16 Glitch: Calligraphic Palimpsest Trails (bright highlights linger smoothly as ink-trails!)
     if (uPalimpsest > 0.01) {
@@ -185,7 +185,7 @@ const TEMPORAL_FRAGMENT_SHADER = /* glsl */ `
       alpha = mix(alpha, 0.045, brightPrev * uPalimpsest);
     }
 
-    vec3 blended = mix(prev, curr, clamp(alpha, 0.005, 0.92));
+    vec3 blended = mix(prev, curr, clamp(alpha, 0.005, 0.96));
     // Pack temporal motion-blur energy into alpha channel for motion-only rainbow shimmer!
     float motionEnergy = clamp(diff * 8.5, 0.0, 1.0);
     gl_FragColor = vec4(blended, motionEnergy);
@@ -640,12 +640,18 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     float farNotch = -0.32 * foundEdge - 0.08 * lostEdge;
     float rimContrast = isNearSide > 0.5 ? (litRim - shadowCrease) : farNotch;
 
+    // Zero-cost depth-concavity contact AO grounding (grounds tree bases, boulders & canyon creases into terrain!)
+    float avgNeighborD = (dL + dR + dD + dU) * 0.25;
+    float concavity = clamp((dC - avgNeighborD) / max(1.2, dC * 0.075), 0.0, 1.0)
+      * (1.0 - smoothstep(42.0, 96.0, dC))
+      * (1.0 - emissiveLift);
+
     // Lock dither speckle ONLY on the sharp lit found-edge & bright highlight crests;
     // keep full organic dither feathering across the soft shadow lost-edge!
     float highlightCalm = smoothstep(0.70, 0.92, nocturnalLum) * 0.45;
     float edgeLock = 1.0 - clamp(foundEdge * 0.82 + highlightCalm, 0.0, 0.88);
     float specBoost = smoothstep(0.72, 0.94, nocturnalLum) * isNearSide * 0.08;
-    float ditheredLum = clamp(nocturnalLum * depthWeight + specBoost + (bayerCell * 0.24 + cellJitter) * edgeLock + inkShift + rimContrast, 0.0, 1.0);
+    float ditheredLum = clamp(nocturnalLum * depthWeight + specBoost - concavity * 0.14 + (bayerCell * 0.24 + cellJitter) * edgeLock + inkShift + rimContrast, 0.0, 1.0);
     if (foundEdge > 0.28 && isNearSide > 0.5) {
       ditheredLum = max(ditheredLum, 0.25 * foundEdge * (0.65 + 0.35 * max(0.0, moonRimAlign)));
     }
