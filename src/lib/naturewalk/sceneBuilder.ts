@@ -317,7 +317,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
           if (uAurora > 0.01) {
             float az = atan(dir.z, dir.x);
             float ribbon = sin(az * 4.0 + uTime * 0.25 + sin(az * 9.0 - uTime * 0.4) * 0.5);
-            float band = smoothstep(0.18, 0.48, h) * smoothstep(0.82, 0.45, h) * (0.5 + 0.5 * ribbon);
+            float band = smoothstep(0.18, 0.48, h) * (1.0 - smoothstep(0.45, 0.82, h)) * (0.5 + 0.5 * ribbon);
             vec3 aurCol = mix(vec3(0.15, 0.78, 0.62), vec3(0.42, 0.32, 0.85), smoothstep(0.3, 0.7, h));
             col += aurCol * band * uAurora * 0.55;
           }
@@ -427,10 +427,10 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
                 float headAz = laneAz + phase * 0.95;
                 float dAz = abs(atan(sin(az - headAz), cos(az - headAz)));
                 float along = h - headH;
-                float tailMask = smoothstep(0.0, 0.03, along) * smoothstep(0.32, 0.0, along);
+                float tailMask = smoothstep(0.0, 0.03, along) * (1.0 - smoothstep(0.0, 0.32, along));
                 float streak = exp(-dAz * 34.0) * tailMask * sin(phase * 3.14159);
                 float head = exp(-(dAz * dAz * 700.0 + along * along * 280.0)) * sin(phase * 3.14159);
-                vec3 mCol = mix(vec3(0.35, 0.95, 0.82), vec3(1.0, 0.92, 0.68), smoothstep(0.18, 0.0, along));
+                vec3 mCol = mix(vec3(0.35, 0.95, 0.82), vec3(1.0, 0.92, 0.68), 1.0 - smoothstep(0.0, 0.18, along));
                 metGlow += mCol * (streak * 1.15 + head * 1.6);
               }
               col += metGlow * uSkyEvent * fullSky;
