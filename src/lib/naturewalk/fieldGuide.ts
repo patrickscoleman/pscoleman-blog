@@ -518,6 +518,14 @@ export const GUIDE_FLORA_TERRAIN: GuideSystem[] = [
     summary:
       'Seaward-oriented equilibrium bathymetry extending seamlessly to the ocean horizon, inward-rolling Gerstner surf with rhythmic swash lace, wet-sand foreshore gleam, and 14 carved rocky tidal pools with glassy caustics and sea anemones.',
   },
+  {
+    name: 'Biogeographical Constrained Hamiltonian Walk',
+    category: 'Procedural World Order',
+    locations: 'Global 29-Biome Loop & 3D Tabletop Map',
+    equation: 'Warnsdorff Hamiltonian cycle + valid 2-opt climate mixing',
+    summary:
+      'Every visit generates a fresh 29-biome loop that strictly enforces coastal, volcanic, alpine, and wetland boundaries — ensuring open ocean flows to/from beaches and caldera lava never borders water or lush forests.',
+  },
 ];
 
 export const GUIDE_WILDLIFE: GuideSystem[] = [
