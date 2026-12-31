@@ -260,9 +260,10 @@ export class ForestEngine {
 
     this.camera = new THREE.PerspectiveCamera(62, width / height, 0.15, 520);
 
-    // 60 FPS Overhaul: render 3D scene & temporal blend at 0.5x CSS resolution (8x-16x fewer fragments on Retina!)
-    const rtW = Math.max(2, Math.floor(width * 0.55));
-    const rtH = Math.max(2, Math.floor(height * 0.55));
+    // Crisp 3D & depth render targets (0.82x mobile / 0.90x desktop, capped at 1280px for buttery 60fps!)
+    const initRtScale = this.isMobileGpu ? 0.82 : 0.9;
+    const rtW = Math.min(1280, Math.max(2, Math.floor(width * initRtScale)));
+    const rtH = Math.min(1280, Math.max(2, Math.floor(height * initRtScale)));
     const isWebGL2 = this.renderer.capabilities.isWebGL2;
     const rtOpts: THREE.RenderTargetOptions = {
       minFilter: THREE.LinearFilter,
@@ -573,10 +574,10 @@ export class ForestEngine {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
 
-    // Responsive 3D & temporal render-target scale for crisp higher-density ASCII on phones & desktops
-    const rtScale = this.isMobileGpu ? 0.55 : 0.55;
-    const rtW = Math.max(2, Math.floor(width * rtScale));
-    const rtH = Math.max(2, Math.floor(height * rtScale));
+    // Crisp 3D & depth render targets (0.82x mobile / 0.90x desktop, capped at 1280px for 60fps!)
+    const rtScale = this.isMobileGpu ? 0.82 : 0.9;
+    const rtW = Math.min(1280, Math.max(2, Math.floor(width * rtScale)));
+    const rtH = Math.min(1280, Math.max(2, Math.floor(height * rtScale)));
     this.sceneRT.setSize(rtW, rtH);
     this.temporalRTA.setSize(rtW, rtH);
     this.temporalRTB.setSize(rtW, rtH);

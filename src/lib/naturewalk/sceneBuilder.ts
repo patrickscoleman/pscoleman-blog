@@ -312,6 +312,9 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
           float h = clamp(dir.y, 0.0, 1.0);
           float blend = pow(h, 0.55);
           vec3 col = mix(uHorizonColor * (0.96 + uBreath * 0.14), uTopColor, blend);
+          // Delicate woodblock-style nocturnal horizon airglow separating distant treetops & mountain silhouettes
+          float airglow = smoothstep(0.0, 0.22, h) * (1.0 - smoothstep(0.22, 0.58, h));
+          col += (uHorizonColor * 0.42 + vec3(0.04, 0.07, 0.10)) * airglow * (0.85 + 0.15 * uBreath);
 
           // High-altitude sinusoidal Aurora Curtain (Frostpeak Pass / clear cold nights)
           if (uAurora > 0.01) {
@@ -452,8 +455,10 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   const moonLight = new THREE.DirectionalLight(0xfff4e0, 2.35);
   moonLight.position.set(48, 76, -40);
   moonLight.castShadow = true;
-  moonLight.shadow.mapSize.width = 512;
-  moonLight.shadow.mapSize.height = 512;
+  const shadowRes =
+    typeof window !== 'undefined' && window.innerWidth >= 768 ? 1024 : 512;
+  moonLight.shadow.mapSize.width = shadowRes;
+  moonLight.shadow.mapSize.height = shadowRes;
   moonLight.shadow.camera.near = 10;
   moonLight.shadow.camera.far = 180;
   moonLight.shadow.camera.left = -36;
