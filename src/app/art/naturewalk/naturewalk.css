@@ -20,7 +20,7 @@
   height: 100%;
   touch-action: none;
   opacity: 0;
-  transition: opacity 380ms ease;
+  transition: opacity 650ms ease-out;
 }
 
 .nw-canvas--ready {
@@ -36,6 +36,17 @@
   pointer-events: none;
 }
 
+@keyframes nwWelcomeFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 /* Instant 0ms first-paint ASCII Welcome Threshold (un-glowed, tight-tracked, matching main HUD) */
 .nw-welcome {
   position: fixed;
@@ -45,6 +56,16 @@
   align-items: center;
   justify-content: center;
   padding: 20px;
+  opacity: 1;
+  transition:
+    opacity 420ms ease-out,
+    transform 420ms ease-out;
+}
+
+.nw-welcome--leaving {
+  opacity: 0;
+  transform: scale(0.985);
+  pointer-events: none;
 }
 
 .nw-welcome-exit {
@@ -61,6 +82,7 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   cursor: pointer;
+  animation: nwWelcomeFadeUp 650ms ease-out both;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -77,7 +99,8 @@
   align-items: center;
   gap: 12px;
   padding: 18px 22px;
-  background: rgba(5, 8, 10, 0.78);
+  background: rgba(5, 8, 10, 0.76);
+  animation: nwWelcomeFadeUp 680ms ease-out 120ms both;
 }
 
 .nw-welcome-title {

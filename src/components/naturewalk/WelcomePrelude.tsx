@@ -23,9 +23,13 @@ const PRELUDE_FRAGMENT_SHADER = /* glsl */ `
   uniform sampler2D tGlyphs;
   uniform vec2 uResolution;
   uniform float uTime;
+  uniform float uIntro;
   uniform float uCellSize;
-  uniform float uPalette;
-  uniform float uPattern;
+  uniform float uPaletteA;
+  uniform float uPaletteB;
+  uniform float uPatternA;
+  uniform float uPatternB;
+  uniform float uMorph;
   uniform float uSeed;
   uniform float uDissolve;
 
@@ -136,6 +140,20 @@ const PRELUDE_FRAGMENT_SHADER = /* glsl */ `
     }
   }
 
+  float evalBlendedField(vec2 p, float t) {
+    float a = evalField(p, t, uPatternA);
+    if (uMorph < 0.001) return a;
+    if (uMorph > 0.999) return evalField(p, t, uPatternB);
+    return mix(a, evalField(p, t, uPatternB), uMorph);
+  }
+
+  vec3 evalBlendedPalette(float t) {
+    vec3 a = spectralPalette(t, uPaletteA);
+    if (uMorph < 0.001) return a;
+    if (uMorph > 0.999) return spectralPalette(t, uPaletteB);
+    return mix(a, spectralPalette(t, uPaletteB), uMorph);
+  }
+
   float sampleAtlasGlyph(float glyphIdx, vec2 localUv) {
     float idx = clamp(floor(glyphIdx + 0.5), 0.0, 31.0);
     float col = mod(idx, 32.0);
@@ -151,63 +169,90 @@ const PRELUDE_FRAGMENT_SHADER = /* glsl */ `
     vec2 localUv = fract(fragPx / cell);
     vec2 sampleUv = (cellCoord + 0.5) * cell / uResolution;
 
-    // Stationary-grid in-game band-slide glitch + dissolve scan-band dropout
-    float bandId = floor(cellCoord.y / 6.0);
-    float bandGate = step(0.82, hash12(vec2(bandId, floor(uTime * 2.2) + uSeed)));
-    float slideX = (hash12(vec2(bandId + 7.1, floor(uTime * 2.2))) - 0.5) * 0.08 * bandGate;
+    float aspect = uResolution.x / max(1.0, uResolution.y);
+    vec2 pBase = (sampleUv - vec2(0.5, 0.52)) * vec2(aspect, 1.0);
+    float rBase = length(pBase);
+    float organicNoise = fbm(pBase * 2.8 + vec2(uSeed * 0.13, -uTime * 0.08));
+
+    // Stage 1: Organic 2.2s ink-soak radial awakening from center horizon
+    float introRadius = mix(-0.18, 1.38, uIntro);
+    float introReveal = smoothstep(
+      introRadius + 0.24,
+      introRadius - 0.14,
+      rBase + (organicNoise - 0.5) * 0.34
+    ) * smoothstep(0.0, 0.16, uIntro);
+
+    // Stage 2: Smooth 1.15s horizon-aperture handoff into the live 3D scene
+    float dissolveMask = 1.0;
+    float rimShimmer = 0.0;
     if (uDissolve > 0.001) {
-      float rowDrop = hash12(vec2(cellCoord.y * 0.73, floor(uTime * 16.0) + uSeed));
-      if (rowDrop < uDissolve * 1.15) {
+      float apRadius = mix(-0.22, 1.48, uDissolve);
+      float distField = rBase + (organicNoise - 0.5) * 0.28;
+      dissolveMask = smoothstep(apRadius - 0.16, apRadius + 0.18, distField);
+      rimShimmer = exp(-pow((distField - apRadius) / 0.11, 2.0)) * sin(uDissolve * 3.14159);
+      if (dissolveMask < 0.008) {
         gl_FragColor = vec4(0.0);
         return;
       }
-      slideX += (rowDrop - 0.5) * 0.14 * uDissolve;
     }
+
+    // Restrained stationary-grid in-game band-slide glitch (heightened softly on aperture rim)
+    float bandId = floor(cellCoord.y / 6.0);
+    float bandGate = step(0.84, hash12(vec2(bandId, floor(uTime * 1.9) + uSeed)));
+    float slideX = (hash12(vec2(bandId + 7.1, floor(uTime * 1.9))) - 0.5) * 0.065 * bandGate;
+    slideX += (organicNoise - 0.5) * 0.06 * rimShimmer;
     sampleUv.x += slideX;
 
     // Gentle in-game wavy contour warp + concentric phase ripple
-    float aspect = uResolution.x / max(1.0, uResolution.y);
     vec2 p = (sampleUv - vec2(0.5, 0.52)) * vec2(aspect, 1.0);
     float rCenter = length(p);
-    float rippleR = fract(uTime * 0.22 + uSeed * 0.1) * 1.25;
-    float rippleEnv = exp(-pow((rCenter - rippleR) / 0.12, 2.0));
+    float rippleR = fract(uTime * 0.18 + uSeed * 0.1) * 1.3;
+    float rippleEnv = exp(-pow((rCenter - rippleR) / 0.13, 2.0));
     vec2 warp = vec2(
-      sin(sampleUv.y * 14.0 + uTime * 2.1),
-      cos(sampleUv.x * 11.0 - uTime * 1.7)
-    ) * 0.008;
-    p += warp + normalize(p + vec2(0.0001)) * sin((rCenter - rippleR) * 34.0) * rippleEnv * 0.015;
+      sin(sampleUv.y * 13.0 + uTime * 1.8),
+      cos(sampleUv.x * 10.5 - uTime * 1.5)
+    ) * 0.007;
+    p += warp + normalize(p + vec2(0.0001)) * sin((rCenter - rippleR) * 32.0) * rippleEnv * 0.013;
 
-    // Edge-prism chromatic dispersion sampling the exact same psychedelic field
-    float disp = 0.012 + 0.016 * bandGate;
-    float fR = evalField(p + vec2(disp, 0.0), uTime, uPattern);
-    float fG = evalField(p, uTime, uPattern);
-    float fB = evalField(p - vec2(disp, 0.0), uTime, uPattern);
+    // Optical lens focus settle: dispersion starts slightly wider during intro & shimmers along aperture rim
+    float introSettle = (1.0 - smoothstep(0.0, 0.72, uIntro)) * 0.024;
+    float disp = 0.009 + 0.014 * bandGate + introSettle + rimShimmer * 0.026;
+    float fR = evalBlendedField(p + vec2(disp, 0.0), uTime);
+    float fG = evalBlendedField(p, uTime);
+    float fB = evalBlendedField(p - vec2(disp, 0.0), uTime);
 
-    // Restrained nocturnal horizon vignette so the welcome text stays serene & legible
-    float horizonMask = smoothstep(0.95, 0.15, rCenter);
-    float lum = clamp((fR * 0.3 + fG * 0.45 + fB * 0.25) * (0.28 + 0.62 * horizonMask), 0.0, 1.0);
+    // Restrained nocturnal horizon vignette + intro crystallization + aperture thinning
+    float horizonMask = smoothstep(1.02, 0.14, rCenter);
+    float densityScale = introReveal * mix(0.25, 1.0, dissolveMask);
+    float lum = clamp(
+      (fR * 0.3 + fG * 0.45 + fB * 0.25) * (0.26 + 0.64 * horizonMask) * densityScale + rimShimmer * 0.24,
+      0.0,
+      1.0
+    );
 
     // Exact in-game Bayer 4x4 dithering -> multi-script glyph ramp
     float dither = bayer4x4(cellCoord);
-    float q = clamp(lum + (dither - 0.5) * 0.22, 0.0, 1.0);
+    float q = clamp(lum + (dither - 0.5) * 0.20, 0.0, 1.0);
     float glyphIdx = floor(q * 24.0);
     float mask = sampleAtlasGlyph(glyphIdx, localUv);
 
-    vec3 specR = spectralPalette(fR * 0.65 + uTime * 0.06, uPalette);
-    vec3 specG = spectralPalette(fG * 0.65 + uTime * 0.06, uPalette);
-    vec3 specB = spectralPalette(fB * 0.65 + uTime * 0.06, uPalette);
-    vec3 ink = vec3(specR.r, specG.g, specB.b) * (0.35 + 0.65 * q);
+    vec3 specR = evalBlendedPalette(fR * 0.65 + uTime * 0.055 + rimShimmer * 0.18);
+    vec3 specG = evalBlendedPalette(fG * 0.65 + uTime * 0.055 + rimShimmer * 0.18);
+    vec3 specB = evalBlendedPalette(fB * 0.65 + uTime * 0.055 + rimShimmer * 0.18);
+    vec3 ink = vec3(specR.r, specG.g, specB.b) * (0.34 + 0.66 * q);
+    ink += vec3(0.18, 0.26, 0.24) * rimShimmer;
 
     vec3 voidBg = vec3(0.020, 0.031, 0.039);
-    vec3 outCol = mix(voidBg, ink, mask * 0.85);
-    float alpha = (1.0 - uDissolve * 0.92);
+    vec3 outCol = mix(voidBg, ink, mask * 0.86 * introReveal);
+    float alpha = dissolveMask * (1.0 - smoothstep(0.84, 1.0, uDissolve));
     gl_FragColor = vec4(outCol, alpha);
   }
 `;
 
 /**
  * Instant 0ms WebGL ASCII Prelude using Nature Walk's exact glyph atlas, Bayer 4x4 dithering,
- * spectral cosine palettes, psychedelic interference/fractal fields, and in-game glitches.
+ * spectral cosine palettes, psychedelic interference/fractal fields, organic 2.2s ink-soak awakening,
+ * living idle cross-morphing, and a 1.15s horizon-aperture handoff into the 3D scene.
  */
 export function WelcomePrelude({ dissolving, onDone }: WelcomePreludeProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -231,6 +276,11 @@ export function WelcomePrelude({ dissolving, onDone }: WelcomePreludeProps) {
     const scene = new THREE.Scene();
     const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
+    let patA = Math.floor(Math.random() * 5);
+    let patB = (patA + 1 + Math.floor(Math.random() * 4)) % 5;
+    let palA = Math.floor(Math.random() * 6);
+    let palB = (palA + 1 + Math.floor(Math.random() * 5)) % 6;
+
     const material = new THREE.ShaderMaterial({
       transparent: true,
       depthTest: false,
@@ -241,9 +291,13 @@ export function WelcomePrelude({ dissolving, onDone }: WelcomePreludeProps) {
         tGlyphs: { value: atlas },
         uResolution: { value: new THREE.Vector2(1, 1) },
         uTime: { value: 0 },
+        uIntro: { value: 0 },
         uCellSize: { value: 6.5 * dpr },
-        uPalette: { value: Math.floor(Math.random() * 6) },
-        uPattern: { value: Math.floor(Math.random() * 5) },
+        uPaletteA: { value: palA },
+        uPaletteB: { value: palB },
+        uPatternA: { value: patA },
+        uPatternB: { value: patB },
+        uMorph: { value: 0 },
         uSeed: { value: Math.random() * 97 },
         uDissolve: { value: 0 },
       },
@@ -264,6 +318,7 @@ export function WelcomePrelude({ dissolving, onDone }: WelcomePreludeProps) {
     window.addEventListener('resize', resize);
 
     const startTime = performance.now();
+    let lastCycle = 0;
     let dissolveStart: number | null = null;
     let rafId = 0;
     let finished = false;
@@ -272,11 +327,37 @@ export function WelcomePrelude({ dissolving, onDone }: WelcomePreludeProps) {
       if (finished) return;
       rafId = window.requestAnimationFrame(tick);
 
-      let dissolveP = 0;
+      const elapsed = (now - startTime) * 0.001;
+
+      // 2.2s smooth cubic-out awakening
+      const rawIntro = Math.min(1, elapsed / 2.2);
+      const introEased = 1 - (1 - rawIntro) ** 3;
+
+      // Living idle cross-morph every 11s (3.5s smooth crossfade)
+      const cycleLen = 11.0;
+      const cycleIdx = Math.floor(elapsed / cycleLen);
+      if (cycleIdx > lastCycle) {
+        lastCycle = cycleIdx;
+        patA = patB;
+        patB = (patA + 1 + Math.floor(Math.random() * 4)) % 5;
+        palA = palB;
+        palB = (palA + 1 + Math.floor(Math.random() * 5)) % 6;
+        material.uniforms.uPatternA.value = patA;
+        material.uniforms.uPatternB.value = patB;
+        material.uniforms.uPaletteA.value = palA;
+        material.uniforms.uPaletteB.value = palB;
+      }
+      const cycleLocal = elapsed - cycleIdx * cycleLen;
+      const morphRaw = Math.max(0, Math.min(1, (cycleLocal - 7.5) / 3.5));
+      const morphSmooth = morphRaw * morphRaw * (3 - 2 * morphRaw);
+
+      let dissolveEased = 0;
       if (dissolvingRef.current) {
         if (dissolveStart === null) dissolveStart = now;
-        dissolveP = Math.min(1, (now - dissolveStart) / 560);
-        if (dissolveP >= 1) {
+        const p = Math.min(1, (now - dissolveStart) / 1150);
+        // Smoothstep ease-in-out for cinematic horizon-aperture reveal
+        dissolveEased = p * p * (3 - 2 * p);
+        if (p >= 1) {
           finished = true;
           window.cancelAnimationFrame(rafId);
           onDoneRef.current();
@@ -284,8 +365,10 @@ export function WelcomePrelude({ dissolving, onDone }: WelcomePreludeProps) {
         }
       }
 
-      material.uniforms.uTime.value = (now - startTime) * 0.001;
-      material.uniforms.uDissolve.value = dissolveP;
+      material.uniforms.uTime.value = elapsed;
+      material.uniforms.uIntro.value = introEased;
+      material.uniforms.uMorph.value = morphSmooth;
+      material.uniforms.uDissolve.value = dissolveEased;
       renderer.render(scene, camera);
     };
 
