@@ -984,8 +984,8 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   const anemoneMat = track(
     new THREE.MeshStandardMaterial({
       color: 0x9e3e58,
-      emissive: 0x7e2844,
-      emissiveIntensity: 1.45,
+      emissive: 0x4e1e2e,
+      emissiveIntensity: 0.85,
       roughness: 0.6,
     }),
   );
@@ -1173,7 +1173,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     new THREE.MeshStandardMaterial({
       color: 0x98e6ff,
       emissive: 0x5c42e8,
-      emissiveIntensity: 2.2,
+      emissiveIntensity: 1.35,
       roughness: 0.18,
       metalness: 0.3,
     }),
@@ -3345,7 +3345,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     new THREE.MeshStandardMaterial({
       color: 0xe6f8ff,
       emissive: 0x88e6ff,
-      emissiveIntensity: 2.4,
+      emissiveIntensity: 1.65,
       transparent: true,
       opacity: 0,
       side: THREE.DoubleSide,
@@ -3623,7 +3623,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
           new THREE.MeshStandardMaterial({
             color: 0xffd280,
             emissive: 0xffa838,
-            emissiveIntensity: 2.4,
+            emissiveIntensity: 1.35,
           }),
         );
         const bulb = new THREE.Mesh(wispGeo, emissiveMat);
@@ -3637,7 +3637,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
           new THREE.MeshStandardMaterial({
             color: 0xc2f6ff,
             emissive: 0x70dfff,
-            emissiveIntensity: 2.4,
+            emissiveIntensity: 1.45,
           }),
         );
         const orb = new THREE.Mesh(wispGeo, emissiveMat);
