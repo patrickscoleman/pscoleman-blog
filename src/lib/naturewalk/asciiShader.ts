@@ -813,6 +813,16 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     }
     vec3 glyphColor = floor(clamp(rawGlyphColor + bayerCell * 0.09, 0.0, 0.999) * qSteps) / (qSteps - 1.0);
 
+    // Pure character-ink highlight & HDR luminance lift (ZERO background fill or shading!)
+    float highlightLift = smoothstep(0.76, 0.98, ditheredLum) * 0.18;
+    float hdrInkBoost = clamp(emissiveLift * 0.42, 0.0, 0.55);
+    glyphColor = min(
+      vec3(1.0),
+      glyphColor * (1.0 + highlightLift + hdrInkBoost) + acesFilm(hdrCorona * 1.35) * 0.32
+    );
+    float coreRoll = smoothstep(0.45, 1.55, hdrExcess) * 0.46;
+    glyphColor = mix(glyphColor, vec3(1.0, 0.99, 0.95), coreRoll);
+
     // Glitch #4: 4-Mode Varied Spectral Iridescence (Sky Veil / All-Over / Shape Edges / Motion-Blur Trails)
     if (uPrismStrength > 0.01 && glyphIdx > 0.5) {
       vec2 field = evalPrismField(cellCenterUv, aspect, uPrismPattern, uPrismAngle, uPrismFocus, uTime);
