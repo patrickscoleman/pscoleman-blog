@@ -511,23 +511,23 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     vec3 sU = texture2D(tScene, clamp(sampleUv + vec2(0.0,  tap.y), 0.001, 0.999)).rgb;
     vec3 hdrRgb = (sL + sR + sD + sU) * 0.25;
 
-    // Selective 8-tap HDR Corona Bloom: ONLY pixels > 1.0 (fire, lava, lanterns, moon, fireflies) emit light-spill!
-    vec2 bloomR = (cellSize * 2.15) / uResolution;
+    // Selective 8-tap HDR Corona Bloom: emissive light sources (fire, lava, lanterns, moon, fireflies, mushrooms, crystals)
+    vec2 bloomR = (cellSize * 2.25) / uResolution;
     vec3 bSum = vec3(0.0);
-    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2( bloomR.x, 0.0), 0.001, 0.999)).rgb - 1.0);
-    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(-bloomR.x, 0.0), 0.001, 0.999)).rgb - 1.0);
-    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(0.0,  bloomR.y), 0.001, 0.999)).rgb - 1.0);
-    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(0.0, -bloomR.y), 0.001, 0.999)).rgb - 1.0);
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2( bloomR.x, 0.0), 0.001, 0.999)).rgb - 0.88);
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(-bloomR.x, 0.0), 0.001, 0.999)).rgb - 0.88);
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(0.0,  bloomR.y), 0.001, 0.999)).rgb - 0.88);
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(0.0, -bloomR.y), 0.001, 0.999)).rgb - 0.88);
     vec2 bDiag = bloomR * 0.72;
-    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2( bDiag.x,  bDiag.y), 0.001, 0.999)).rgb - 1.0);
-    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(-bDiag.x,  bDiag.y), 0.001, 0.999)).rgb - 1.0);
-    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2( bDiag.x, -bDiag.y), 0.001, 0.999)).rgb - 1.0);
-    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(-bDiag.x, -bDiag.y), 0.001, 0.999)).rgb - 1.0);
-    vec3 hdrCorona = (bSum * 0.125) * 0.58;
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2( bDiag.x,  bDiag.y), 0.001, 0.999)).rgb - 0.88);
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(-bDiag.x,  bDiag.y), 0.001, 0.999)).rgb - 0.88);
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2( bDiag.x, -bDiag.y), 0.001, 0.999)).rgb - 0.88);
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(-bDiag.x, -bDiag.y), 0.001, 0.999)).rgb - 0.88);
+    vec3 hdrCorona = (bSum * 0.125) * 0.82;
 
     vec3 combinedHdr = hdrRgb + hdrCorona;
-    vec3 sceneRgb = acesFilm(combinedHdr * 1.05);
-    float hdrExcess = max(0.0, dot(combinedHdr, vec3(0.299, 0.587, 0.114)) - 0.85);
+    vec3 sceneRgb = acesFilm(combinedHdr * 1.08);
+    float hdrExcess = max(0.0, dot(combinedHdr, vec3(0.299, 0.587, 0.114)) - 0.78);
 
     // Zero-cost hardware DepthTexture silhouette & linear distance sampling (+ optional wavy edge bend!)
     vec2 depthUv = sampleUv;
@@ -550,8 +550,12 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     float dGy = (dU - dD) / max(1.8, dC);
     float depthEdge = length(vec2(dGx, dGy));
     float isNearSide = step(dC, minNeighborD + max(0.35, dC * 0.08));
-    float silDistFade = 1.0 - smoothstep(75.0, 128.0, dC);
-    float silhouette = smoothstep(0.10, 0.26, depthEdge) * silDistFade;
+    // Asymmetric "Lost-and-Found" edge masks: sharp 1-cell found edge on foreground/mid-ground lit side,
+    // soft feathered lost edge on shadow side & far distance!
+    float foundDistFade = 1.0 - smoothstep(52.0, 108.0, dC);
+    float lostDistFade = 1.0 - smoothstep(75.0, 128.0, dC);
+    float sharpEdge = smoothstep(0.08, 0.20, depthEdge) * foundDistFade;
+    float softEdge = smoothstep(0.16, 0.54, depthEdge) * lostDistFade;
     float normDepth = clamp((dC - 2.0) / 115.0, 0.0, 1.0);
 
     float lL = dot(sL, vec3(0.299, 0.587, 0.114));
@@ -614,21 +618,36 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
       inkShift = (sweep - 0.55) * 0.28 * uInkBleed;
     }
     float cellJitter = (hash12(rawCell) - 0.5) * 0.045;
-    // Directional light-aware & flash-reactive 3D silhouette outlines:
-    // Outward 2D silhouette normal dotted with screen-space moonlight separates lit rim vs deep shadow ink!
+    // Asymmetric "Lost-and-Found" 3D Silhouette Shading + Distance-Immune Emissive Glow:
     vec2 outNorm = depthEdge > 0.001 ? normalize(vec2(dGx, dGy)) : vec2(0.0, 1.0);
     float moonRimAlign = dot(outNorm, normalize(uMoonScreenDir));
-    float coronaMag = clamp(dot(hdrCorona, vec3(0.299, 0.587, 0.114)) * 2.2, 0.0, 1.0);
+    float coronaMag = clamp(dot(hdrCorona, vec3(0.299, 0.587, 0.114)) * 2.5, 0.0, 1.0);
     float flashRim = clamp(coronaMag + uLightningFlash * max(0.0, outNorm.y) * 1.1, 0.0, 1.0);
-    float depthWeight = mix(1.08, 0.83, smoothstep(0.22, 0.88, normDepth));
-    float litRim = max(0.0, moonRimAlign) * 0.34 + flashRim * 0.28;
-    float shadowCrease = max(0.0, -moonRimAlign) * (1.0 - flashRim * 0.85) * 0.28;
-    float rimContrast = silhouette * (isNearSide > 0.5 ? (litRim - shadowCrease) : -0.30);
-    // Suppress dither speckle right on 1-cell 3D borders so edges lock cleanly without dotted breakup
-    float edgeLock = 1.0 - silhouette * 0.72;
-    float ditheredLum = clamp(nocturnalLum * depthWeight + (bayerCell * 0.24 + cellJitter) * edgeLock + inkShift + rimContrast, 0.0, 1.0);
-    if (silhouette > 0.28 && isNearSide > 0.5 && moonRimAlign > -0.10) {
-      ditheredLum = max(ditheredLum, 0.24 * silhouette * (0.65 + 0.35 * max(0.0, moonRimAlign)));
+    float litWeight = clamp(smoothstep(-0.05, 0.28, moonRimAlign) + flashRim, 0.0, 1.0);
+    float foundEdge = sharpEdge * litWeight;
+    float lostEdge = softEdge * (1.0 - litWeight);
+    float silhouette = max(foundEdge, lostEdge);
+
+    // Exempt glowing HDR light sources from distance darkening so fireflies/mushrooms/crystals gleam clearly!
+    float emissiveLift = clamp(hdrExcess * 1.45 + coronaMag * 0.65, 0.0, 1.0);
+    float baseDepthWeight = mix(1.08, 0.83, smoothstep(0.22, 0.88, normDepth));
+    float depthWeight = mix(baseDepthWeight, 1.16, emissiveLift);
+
+    // Sharp found edge on lit side (+0.34 rim + 1-cell dark contrast notch behind it);
+    // Soft lost edge on shadow side (-0.18 gentle charcoal dissolve into darkness)
+    float litRim = foundEdge * (max(0.0, moonRimAlign) * 0.34 + flashRim * 0.30);
+    float shadowCrease = lostEdge * max(0.0, -moonRimAlign) * (1.0 - flashRim * 0.85) * 0.18;
+    float farNotch = -0.32 * foundEdge - 0.08 * lostEdge;
+    float rimContrast = isNearSide > 0.5 ? (litRim - shadowCrease) : farNotch;
+
+    // Lock dither speckle ONLY on the sharp lit found-edge & bright highlight crests;
+    // keep full organic dither feathering across the soft shadow lost-edge!
+    float highlightCalm = smoothstep(0.70, 0.92, nocturnalLum) * 0.45;
+    float edgeLock = 1.0 - clamp(foundEdge * 0.82 + highlightCalm, 0.0, 0.88);
+    float specBoost = smoothstep(0.72, 0.94, nocturnalLum) * isNearSide * 0.08;
+    float ditheredLum = clamp(nocturnalLum * depthWeight + specBoost + (bayerCell * 0.24 + cellJitter) * edgeLock + inkShift + rimContrast, 0.0, 1.0);
+    if (foundEdge > 0.28 && isNearSide > 0.5) {
+      ditheredLum = max(ditheredLum, 0.25 * foundEdge * (0.65 + 0.35 * max(0.0, moonRimAlign)));
     }
 
     // Glitch #5: Retinal Double-Exposure Echo (luminous silhouettes faintly echo +-2 cells inside fixed grid)
@@ -649,7 +668,8 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     float gy = lU - lD;
     float edgeMag = length(vec2(gx, gy));
     bool usedDirectional = false;
-    bool isDepthContour = silhouette > 0.35 && isNearSide > 0.5 && ditheredLum > 0.08;
+    // Directional contour glyphs snap sharply on found (lit) edges, leaving shadow edges soft & organic
+    bool isDepthContour = foundEdge > 0.32 && isNearSide > 0.5 && ditheredLum > 0.08;
     if (glyphIdx > 0.5 && (isDepthContour || (edgeMag > 0.075 && ditheredLum > 0.14 && ditheredLum < 0.84))) {
       float egx = isDepthContour ? dGx : gx;
       float egy = isDepthContour ? dGy : gy;
@@ -736,25 +756,27 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
 
     float qSteps = 12.0;
     vec3 rawGlyphColor = gradeOrganicColor(sceneRgb, min(1.0, ditheredLum * 1.28 + 0.08));
-    // Cool-horizon atmospheric perspective tint + crisp directional light/dark silhouette rims
+    // Cool-horizon atmospheric perspective tint (exempting glowing HDR light sources!)
     vec3 farTint = vec3(0.22, 0.34, 0.48) * (0.42 + 0.58 * ditheredLum);
-    rawGlyphColor = mix(rawGlyphColor, farTint, smoothstep(0.32, 0.92, normDepth) * 0.28);
+    rawGlyphColor = mix(rawGlyphColor, farTint, smoothstep(0.32, 0.92, normDepth) * 0.26 * (1.0 - emissiveLift));
+    // Direct luminous lift for glowing fireflies, mushrooms, crystals, lanterns, lava & embers
+    rawGlyphColor = min(vec3(1.0), rawGlyphColor + hdrCorona * 0.55);
     if (isDepthContour) {
-      // Directional 3D rim tint: moonlit silver rim on lit side, deep nocturnal ink on shadow side,
-      // plus colored bounce-rim from nearby fireflies, lanterns, fire, mushrooms & lightning flashes!
+      // Sharp found-edge rim tint: crisp moonlit silver or warm local flash bounce
       if (flashRim > 0.08) {
         vec3 flashCol = coronaMag > 0.05
-          ? acesFilm(hdrCorona * 3.0)
+          ? acesFilm(hdrCorona * 3.2)
           : vec3(0.76, 0.88, 1.0);
-        rawGlyphColor = mix(rawGlyphColor, flashCol, clamp(flashRim * 0.74, 0.0, 0.84));
+        rawGlyphColor = mix(rawGlyphColor, flashCol, clamp(flashRim * 0.76, 0.0, 0.86));
       } else if (moonRimAlign > 0.05) {
-        rawGlyphColor = mix(rawGlyphColor, min(vec3(1.0), rawGlyphColor * 1.38 + vec3(0.10, 0.12, 0.14)), clamp(moonRimAlign * 0.62, 0.0, 0.65));
-      } else if (moonRimAlign < -0.05) {
-        rawGlyphColor *= (1.0 - abs(moonRimAlign) * 0.50);
+        rawGlyphColor = mix(rawGlyphColor, min(vec3(1.0), rawGlyphColor * 1.42 + vec3(0.11, 0.13, 0.15)), clamp(moonRimAlign * 0.65, 0.0, 0.68));
       }
-    } else if (silhouette > 0.30 && isNearSide < 0.5) {
-      // 1-cell far-side background separation darkens immediately behind foreground shape borders
-      rawGlyphColor *= (1.0 - silhouette * 0.48);
+    } else if (lostEdge > 0.20 && isNearSide > 0.5) {
+      // Soft lost-edge shadow dissolution
+      rawGlyphColor *= (1.0 - lostEdge * 0.26);
+    } else if (foundEdge > 0.28 && isNearSide < 0.5) {
+      // Tight 1-cell dark contrast notch immediately behind sharp lit found-edges
+      rawGlyphColor *= (1.0 - foundEdge * 0.52);
     }
     vec3 glyphColor = floor(clamp(rawGlyphColor + bayerCell * 0.09, 0.0, 0.999) * qSteps) / (qSteps - 1.0);
 

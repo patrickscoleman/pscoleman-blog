@@ -4139,8 +4139,8 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     }
     rimLight.color
       .set(zMeta.mapColorAccent)
-      .lerp(new THREE.Color(0xd8eef8), 0.45);
-    rimLight.intensity = 2.35;
+      .lerp(new THREE.Color(0xc8e4f6), 0.52);
+    rimLight.intensity = 1.95;
     moonLight.position.set(
       cameraPos.x + 38,
       cameraPos.y + 62,
