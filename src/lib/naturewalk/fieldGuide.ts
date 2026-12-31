@@ -760,7 +760,7 @@ export const GUIDE_WEATHER: GuideSystem[] = [
   {
     name: 'Full-Sky Celestial Phenomena (5 Modes)',
     category: 'Celestial / Atmospheric',
-    locations: 'Global Sky Dome (every 65–110s, reflected on all water)',
+    locations: 'Global Sky Dome (every 150–240s, reflected on all water)',
     equation: 'Re(Yₗᵐ(θ,φ)), e⁻⁽ⁿ·ᵈ⁾²·fbm, 22° halo & rayed aurora',
     summary:
       'Occasional full-vault spectacles: Geomagnetic Corona Aurora, Celestial Galactic Rift, Eclipse Corona with 22° iridescent halo, music-reactive Spherical Harmonic Vault, and Ionized Meteor Cascade with comet dust fan.',

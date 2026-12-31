@@ -67,7 +67,7 @@ function getZoneScriptBank(zone: ForestZone): number {
   }
 }
 
-const BASE_FOG_DENSITY = 0.0082;
+const BASE_FOG_DENSITY = 0.0104;
 const BASE_WALK_SPEED = 0.62; // Unhurried exploration pace across the grand 28-biome loop
 const BASE_WIND = 0.85;
 const BASE_UNEASE = 0.4;
@@ -1045,7 +1045,7 @@ export class ForestEngine {
       this.world.fog.density += transientWeather.blizzardLevel * 0.018;
     }
     this.world.fog.density = Math.min(
-      zone.id === 'redwood' ? 0.014 : 0.02,
+      zone.id === 'redwood' ? 0.016 : 0.025,
       this.world.fog.density,
     );
 

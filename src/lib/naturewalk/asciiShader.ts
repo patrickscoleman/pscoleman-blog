@@ -538,7 +538,7 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
         0.999
       );
     }
-    vec2 dTap = (cellSize * 0.65) / uResolution;
+    vec2 dTap = (cellSize * 0.46) / uResolution;
     float dC = linearizeDepth(texture2D(tDepth, depthUv).r);
     float dL = linearizeDepth(texture2D(tDepth, clamp(depthUv + vec2(-dTap.x, 0.0), 0.001, 0.999)).r);
     float dR = linearizeDepth(texture2D(tDepth, clamp(depthUv + vec2( dTap.x, 0.0), 0.001, 0.999)).r);
@@ -550,7 +550,8 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     float dGy = (dU - dD) / max(1.8, dC);
     float depthEdge = length(vec2(dGx, dGy));
     float isNearSide = step(dC, minNeighborD + max(0.35, dC * 0.08));
-    float silhouette = smoothstep(0.12, 0.42, depthEdge) * step(dC, 145.0);
+    float silDistFade = 1.0 - smoothstep(75.0, 128.0, dC);
+    float silhouette = smoothstep(0.10, 0.26, depthEdge) * silDistFade;
     float normDepth = clamp((dC - 2.0) / 115.0, 0.0, 1.0);
 
     float lL = dot(sL, vec3(0.299, 0.587, 0.114));
@@ -590,11 +591,11 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     // Distant heat lightning sheet flash illuminating the upper horizon/sky from behind
     float lightningGlow = uLightningFlash * smoothstep(0.32, 0.92, cellCenterUv.y) * 0.42;
 
-    // Expanded dynamic contrast range + gentle S-curve so mid-distance trunks & ridges never crush to black!
+    // Balanced contrast & S-curve preserving rich interior shadows/highlights while keeping mid-ground legible
     float combined = lum + lanternBoost + mistLift + musicRipple + weatherGlow + lightningGlow + hdrExcess * 0.42;
-    float linearRange = smoothstep(0.025, 0.80, combined);
+    float linearRange = smoothstep(0.035, 0.80, combined);
     float sCurve = linearRange * linearRange * (3.0 - 2.0 * linearRange);
-    float nocturnalLum = mix(linearRange, sCurve, 0.28);
+    float nocturnalLum = mix(linearRange, sCurve, 0.36);
 
     // Seamless dither-pattern morphing: Bayer 4x4 <-> diagonal ink crosshatch <-> organic stipple
     // Anchored to rawCell so the dither fabric stays completely stationary during content slides
@@ -619,14 +620,15 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     float moonRimAlign = dot(outNorm, normalize(uMoonScreenDir));
     float coronaMag = clamp(dot(hdrCorona, vec3(0.299, 0.587, 0.114)) * 2.2, 0.0, 1.0);
     float flashRim = clamp(coronaMag + uLightningFlash * max(0.0, outNorm.y) * 1.1, 0.0, 1.0);
-    float depthWeight = mix(1.06, 0.92, smoothstep(0.30, 0.92, normDepth));
-    float litRim = max(0.0, moonRimAlign) * 0.28 + flashRim * 0.24;
-    float shadowCrease = max(0.0, -moonRimAlign) * (1.0 - flashRim * 0.85) * 0.22;
-    float rimContrast = silhouette * (isNearSide > 0.5 ? (litRim - shadowCrease) : -0.22);
-    float ditheredLum = clamp(nocturnalLum * depthWeight + bayerCell * 0.24 + cellJitter + inkShift + rimContrast, 0.0, 1.0);
-    // Guarantee mid-distance 3D silhouettes (tree trunks, ridges, arches) stay legible against darker backgrounds
-    if (silhouette > 0.25 && isNearSide > 0.5 && moonRimAlign > -0.15) {
-      ditheredLum = max(ditheredLum, 0.22 * silhouette * (0.65 + 0.35 * max(0.0, moonRimAlign)));
+    float depthWeight = mix(1.08, 0.83, smoothstep(0.22, 0.88, normDepth));
+    float litRim = max(0.0, moonRimAlign) * 0.34 + flashRim * 0.28;
+    float shadowCrease = max(0.0, -moonRimAlign) * (1.0 - flashRim * 0.85) * 0.28;
+    float rimContrast = silhouette * (isNearSide > 0.5 ? (litRim - shadowCrease) : -0.30);
+    // Suppress dither speckle right on 1-cell 3D borders so edges lock cleanly without dotted breakup
+    float edgeLock = 1.0 - silhouette * 0.72;
+    float ditheredLum = clamp(nocturnalLum * depthWeight + (bayerCell * 0.24 + cellJitter) * edgeLock + inkShift + rimContrast, 0.0, 1.0);
+    if (silhouette > 0.28 && isNearSide > 0.5 && moonRimAlign > -0.10) {
+      ditheredLum = max(ditheredLum, 0.24 * silhouette * (0.65 + 0.35 * max(0.0, moonRimAlign)));
     }
 
     // Glitch #5: Retinal Double-Exposure Echo (luminous silhouettes faintly echo +-2 cells inside fixed grid)
@@ -734,9 +736,9 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
 
     float qSteps = 12.0;
     vec3 rawGlyphColor = gradeOrganicColor(sceneRgb, min(1.0, ditheredLum * 1.28 + 0.08));
-    // Cool-horizon atmospheric perspective tint + subtle crisp silhouette highlight on near edges
-    vec3 farTint = vec3(0.24, 0.36, 0.52) * (0.45 + 0.55 * ditheredLum);
-    rawGlyphColor = mix(rawGlyphColor, farTint, smoothstep(0.45, 0.94, normDepth) * 0.22);
+    // Cool-horizon atmospheric perspective tint + crisp directional light/dark silhouette rims
+    vec3 farTint = vec3(0.22, 0.34, 0.48) * (0.42 + 0.58 * ditheredLum);
+    rawGlyphColor = mix(rawGlyphColor, farTint, smoothstep(0.32, 0.92, normDepth) * 0.28);
     if (isDepthContour) {
       // Directional 3D rim tint: moonlit silver rim on lit side, deep nocturnal ink on shadow side,
       // plus colored bounce-rim from nearby fireflies, lanterns, fire, mushrooms & lightning flashes!
@@ -744,12 +746,15 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
         vec3 flashCol = coronaMag > 0.05
           ? acesFilm(hdrCorona * 3.0)
           : vec3(0.76, 0.88, 1.0);
-        rawGlyphColor = mix(rawGlyphColor, flashCol, clamp(flashRim * 0.72, 0.0, 0.82));
-      } else if (moonRimAlign > 0.12) {
-        rawGlyphColor = mix(rawGlyphColor, min(vec3(1.0), rawGlyphColor * 1.32 + vec3(0.08, 0.10, 0.12)), moonRimAlign * 0.55);
-      } else if (moonRimAlign < -0.12) {
-        rawGlyphColor *= (1.0 - abs(moonRimAlign) * 0.45);
+        rawGlyphColor = mix(rawGlyphColor, flashCol, clamp(flashRim * 0.74, 0.0, 0.84));
+      } else if (moonRimAlign > 0.05) {
+        rawGlyphColor = mix(rawGlyphColor, min(vec3(1.0), rawGlyphColor * 1.38 + vec3(0.10, 0.12, 0.14)), clamp(moonRimAlign * 0.62, 0.0, 0.65));
+      } else if (moonRimAlign < -0.05) {
+        rawGlyphColor *= (1.0 - abs(moonRimAlign) * 0.50);
       }
+    } else if (silhouette > 0.30 && isNearSide < 0.5) {
+      // 1-cell far-side background separation darkens immediately behind foreground shape borders
+      rawGlyphColor *= (1.0 - silhouette * 0.48);
     }
     vec3 glyphColor = floor(clamp(rawGlyphColor + bayerCell * 0.09, 0.0, 0.999) * qSteps) / (qSteps - 1.0);
 
