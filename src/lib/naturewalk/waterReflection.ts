@@ -168,12 +168,23 @@ export function createGerstnerOceanMesh(
     shoreNormal ? shoreNormal.clone() : new THREE.Vector2(center.x, center.z)
   ).normalize();
   const waveIn = seaOut.clone().negate(); // Primary swells roll INWARD from open ocean toward the shore!
+  const centerR = Math.hypot(center.x, center.z);
+  const innerCutoffR = Math.max(0, centerR - 19.5);
 
-  // Near-shore high-resolution Gerstner sheet (180x180m) + seamless horizon ocean apron extending 420m out to sea
-  const nearGeo = new THREE.PlaneGeometry(180, 180, 84, 84);
+  // Near-shore high-resolution Gerstner sheet (105m along-shore x 130m seaward) + curved radial horizon ocean fan
+  const nearGeo = new THREE.PlaneGeometry(105, 130, 72, 72);
   nearGeo.rotateX(-Math.PI / 2);
 
-  const farGeo = new THREE.PlaneGeometry(480, 320, 28, 20);
+  // Radial ring sector centered at (0,0) so the horizon ocean widens strictly SEAWARD and NEVER cuts into adjacent biomes!
+  const ringAngle = Math.atan2(-center.z, center.x);
+  const farGeo = new THREE.RingGeometry(
+    centerR + 96,
+    centerR + 430,
+    24,
+    6,
+    ringAngle - 0.24,
+    0.48,
+  );
   farGeo.rotateX(-Math.PI / 2);
 
   const material = new THREE.ShaderMaterial({
@@ -184,6 +195,7 @@ export function createGerstnerOceanMesh(
       uShoreOrigin: { value: new THREE.Vector2(center.x, center.z) },
       uSeaOut: { value: seaOut },
       uWaveIn: { value: waveIn },
+      uInnerR: { value: innerCutoffR },
     },
     vertexShader: /* glsl */ `
       uniform float uTime;
@@ -248,11 +260,13 @@ export function createGerstnerOceanMesh(
       uniform float uTime;
       uniform vec2 uShoreOrigin;
       uniform vec2 uSeaOut;
+      uniform float uInnerR;
       varying vec3 vWorldPos;
       varying vec3 vNormal;
       varying float vCrest;
 
       void main() {
+        if (length(vWorldPos.xz) < uInnerR) discard;
         vec3 N = normalize(vNormal);
         vec3 V = normalize(cameraPosition - vWorldPos);
         vec3 H = normalize(V + uMoonDir);
@@ -295,23 +309,19 @@ export function createGerstnerOceanMesh(
   });
 
   const group = new THREE.Group();
+  const yaw = Math.atan2(seaOut.x, seaOut.y);
   const nearMesh = new THREE.Mesh(nearGeo, material);
-  // Shift 54m seaward so near-shore sheet covers from wet-sand beach well out into open swells
+  nearMesh.rotation.y = yaw;
+  // Shift 48m seaward so inland edge stops cleanly at the beach while extending 113m out to sea
   nearMesh.position.set(
-    center.x + seaOut.x * 54,
+    center.x + seaOut.x * 48,
     center.y,
-    center.z + seaOut.y * 54,
+    center.z + seaOut.y * 48,
   );
 
-  // Seamless outer horizon apron extending 420m seaward to the sky dome
+  // Seamless radial horizon ocean sector extending 430m seaward to the sky dome with zero inland bleed
   const farMesh = new THREE.Mesh(farGeo, material);
-  const yaw = Math.atan2(seaOut.x, seaOut.y);
-  farMesh.rotation.y = yaw;
-  farMesh.position.set(
-    center.x + seaOut.x * 260,
-    center.y - 0.08,
-    center.z + seaOut.y * 260,
-  );
+  farMesh.position.set(0, center.y - 0.06, 0);
 
   group.add(nearMesh, farMesh);
   return {

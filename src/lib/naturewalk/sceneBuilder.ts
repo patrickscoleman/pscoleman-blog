@@ -14,7 +14,6 @@ import {
   createAutumnMapleTree,
   createBambooClusterGeometry,
   createBasaltColumnClusterGeometry,
-  createBotanicalLeafAlphaTexture,
   createBrainCoralGeometry,
   createBroadleafClumpGeometry,
   createBrokenColumnGeometry,
@@ -248,8 +247,8 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
       vertexShader: /* glsl */ `
         varying vec3 vWorldPos;
         void main() {
+          vWorldPos = position;
           vec4 wp = modelMatrix * vec4(position, 1.0);
-          vWorldPos = wp.xyz;
           gl_Position = projectionMatrix * viewMatrix * wp;
         }
       `,
@@ -443,7 +442,8 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
       `,
     }),
   );
-  scene.add(new THREE.Mesh(skyGeo, skyMaterial));
+  const skyMesh = new THREE.Mesh(skyGeo, skyMaterial);
+  scene.add(skyMesh);
 
   // --- FOLLOW-CAMERA MOONLIGHT SHADOW MAPPING (PCFSoftShadowMap) ---
   const hemiLight = new THREE.HemisphereLight(0xa3c8c0, 0x19281f, 1.32);
@@ -676,7 +676,8 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
       fog: false,
     }),
   );
-  scene.add(new THREE.Points(starGeo, starMat));
+  const starPoints = new THREE.Points(starGeo, starMat);
+  scene.add(starPoints);
 
   // --- MAP-ACCURATE PROCEDURAL DISTANT HORIZON RING (Visible in open biomes, uncluttered) ---
   const horizonGeo = track(createDistantHorizonRingGeometry(410));
@@ -693,9 +694,9 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   horizonRing.position.y = -3.5;
   scene.add(horizonRing);
 
-  // --- 28-BIOME FRACTAL TERRAIN WITH NATURAL ECOTONE BLENDING (+45% GRAND LOOP!) ---
-  const terrainSize = 1020;
-  const terrainSegs = 240;
+  // --- 29-BIOME FRACTAL TERRAIN WITH NATURAL ECOTONE BLENDING (1520m x 1520m -> >318m past outer loop!) ---
+  const terrainSize = 1520;
+  const terrainSegs = 280;
   const terrainGeo = track(
     new THREE.PlaneGeometry(terrainSize, terrainSize, terrainSegs, terrainSegs),
   );
@@ -1504,7 +1505,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     yawRate: (rng() - 0.5) * 2.4,
     scale: 0.75 + rng() * 0.65,
   }));
-  let leafCooldown = 48 + rng() * 55;
+  let leafCooldown = 95 + rng() * 75;
   let leafAge = 999;
   let leafDuration = 22;
   let leafSpecies: 'sakura' | 'birch' | 'maple' | 'woodland' = 'birch';
@@ -2416,19 +2417,17 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   scene.add(monolithGlow);
 
   // --- FRACTAL TREES & BIOME-SPECIFIC LANDMARKS ---
-  const leafAlphaTex = track(createBotanicalLeafAlphaTexture());
   const barkMat = track(
     new THREE.MeshStandardMaterial({ color: 0x7e5c45, roughness: 0.9 }),
   );
   const vcBarkMat = track(
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }),
   );
+  // Solid geometric 3D branch fans (no alphaTest perforations -> clean half-res depth silhouettes!)
   const foliageMat = track(
     new THREE.MeshStandardMaterial({
       color: 0x52946e,
       roughness: 0.85,
-      alphaMap: leafAlphaTex,
-      alphaTest: 0.44,
       side: THREE.DoubleSide,
     }),
   );
@@ -2437,8 +2436,6 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.84,
-      alphaMap: leafAlphaTex,
-      alphaTest: 0.44,
       side: THREE.DoubleSide,
     }),
   );
@@ -2813,15 +2810,15 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     tintHsl: [0.35, 0.38, 0.34],
   });
 
-  // 9. Tiered Autumn / Japanese Maple (Waterfall Gorge, Silver Birch Grove & Quarry rim)
+  // 9. Tiered Autumn / Japanese Maple (restrained rare accents in Waterfall Gorge, Birch Grove & Quarry rim)
   spawnNativeSpecies({
     arch: createAutumnMapleTree(919),
     woodMat: barkMat,
     folMat: vcFoliageMat,
     zones: [
-      { zone: 'waterfall', count: 12, minR: 4.8, maxR: 17 },
-      { zone: 'birch', count: 12, minR: 4.8, maxR: 18 },
-      { zone: 'quarry', count: 8, minR: 5.2, maxR: 18 },
+      { zone: 'waterfall', count: 4, minR: 5.2, maxR: 17 },
+      { zone: 'birch', count: 5, minR: 5.2, maxR: 18 },
+      { zone: 'quarry', count: 3, minR: 5.6, maxR: 18 },
     ],
     scaleMin: 0.82,
     scaleMax: 1.2,
@@ -3963,6 +3960,10 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
       targetHorizonOp,
       wLerp,
     );
+    // Keep sky dome, starfield & distant horizon ring centered on camera so viewer never hits an edge!
+    skyMesh.position.set(cameraPos.x, 0, cameraPos.z);
+    starPoints.position.set(cameraPos.x, 0, cameraPos.z);
+    horizonRing.position.set(cameraPos.x, -3.5, cameraPos.z);
     horizonRing.visible = horizonMat.opacity > 0.02;
 
     // Advance CTMC weather + shared Ornstein-Uhlenbeck wind gust field FIRST so flames, smoke, mist, & trees all couple to it!
@@ -4268,7 +4269,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
       if (leafCooldown <= 0 && leafShedZones.has(zMeta.id)) {
         leafAge = 0;
         leafDuration = 18 + rng() * 8;
-        leafCooldown = 95 + rng() * 70;
+        leafCooldown = 140 + rng() * 90;
         leafSpecies =
           zMeta.id === 'bamboo' || zMeta.id === 'willow' || zMeta.id === 'ruins'
             ? 'sakura'

@@ -550,7 +550,7 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     float dGy = (dU - dD) / max(1.8, dC);
     float depthEdge = length(vec2(dGx, dGy));
     float isNearSide = step(dC, minNeighborD + max(0.35, dC * 0.08));
-    float silhouette = smoothstep(0.16, 0.55, depthEdge) * step(dC, 125.0);
+    float silhouette = smoothstep(0.12, 0.42, depthEdge) * step(dC, 145.0);
     float normDepth = clamp((dC - 2.0) / 115.0, 0.0, 1.0);
 
     float lL = dot(sL, vec3(0.299, 0.587, 0.114));
@@ -612,17 +612,17 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
       float sweep = sin(cellCenterUv.y * 3.14159 - uTime * 1.4) * 0.5 + 0.5;
       inkShift = (sweep - 0.55) * 0.28 * uInkBleed;
     }
-    float cellJitter = (hash12(rawCell) - 0.5) * 0.09;
+    float cellJitter = (hash12(rawCell) - 0.5) * 0.045;
     // Directional light-aware & flash-reactive 3D silhouette outlines:
     // Outward 2D silhouette normal dotted with screen-space moonlight separates lit rim vs deep shadow ink!
     vec2 outNorm = depthEdge > 0.001 ? normalize(vec2(dGx, dGy)) : vec2(0.0, 1.0);
     float moonRimAlign = dot(outNorm, normalize(uMoonScreenDir));
     float coronaMag = clamp(dot(hdrCorona, vec3(0.299, 0.587, 0.114)) * 2.2, 0.0, 1.0);
     float flashRim = clamp(coronaMag + uLightningFlash * max(0.0, outNorm.y) * 1.1, 0.0, 1.0);
-    float depthWeight = mix(1.07, 0.78, smoothstep(0.24, 0.90, normDepth));
-    float litRim = max(0.0, moonRimAlign) * 0.18 + flashRim * 0.22;
-    float shadowCrease = max(0.0, -moonRimAlign) * (1.0 - flashRim * 0.85) * 0.22;
-    float rimContrast = silhouette * (isNearSide > 0.5 ? (litRim - shadowCrease) : -0.14);
+    float depthWeight = mix(1.08, 0.78, smoothstep(0.24, 0.90, normDepth));
+    float litRim = max(0.0, moonRimAlign) * 0.26 + flashRim * 0.24;
+    float shadowCrease = max(0.0, -moonRimAlign) * (1.0 - flashRim * 0.85) * 0.24;
+    float rimContrast = silhouette * (isNearSide > 0.5 ? (litRim - shadowCrease) : -0.22);
     float ditheredLum = clamp(nocturnalLum * depthWeight + bayerCell * 0.26 + cellJitter + inkShift + rimContrast, 0.0, 1.0);
 
     // Glitch #5: Retinal Double-Exposure Echo (luminous silhouettes faintly echo +-2 cells inside fixed grid)

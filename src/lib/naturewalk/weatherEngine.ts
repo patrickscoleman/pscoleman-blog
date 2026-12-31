@@ -250,9 +250,9 @@ export class WeatherEngine {
       return 'pollen-updraft';
     }
     if (zone === 'birch') {
-      if (r < 0.2) return 'calm';
-      if (r < 0.72) return 'falling-leaves';
-      if (r < 0.88) return 'mist-surge';
+      if (r < 0.42) return 'calm';
+      if (r < 0.6) return 'falling-leaves';
+      if (r < 0.84) return 'mist-surge';
       return 'rain-squall';
     }
     if (zone === 'fungi' || zone === 'bamboo' || zone === 'redwood') {
