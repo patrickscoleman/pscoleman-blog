@@ -13,6 +13,7 @@ import {
   ForestHudState,
   ForestZone,
   getProceduralZoneName,
+  randomizeBiomeOrder,
   WEATHER_LIST,
   WEATHER_MOODS,
   WeatherMood,
@@ -280,6 +281,8 @@ export class ForestEngine {
     this.temporalRTA = new THREE.WebGLRenderTarget(rtW, rtH, rtOpts);
     this.temporalRTB = new THREE.WebGLRenderTarget(rtW, rtH, rtOpts);
 
+    // Randomize ecology-aware 29-biome sequence before constructing the 3D path & world
+    randomizeBiomeOrder(this.nameSeed);
     this.pathData = createForestPath();
     this.world = buildForestWorld(this.pathData);
     this.audio = new ForestAudioEngine();

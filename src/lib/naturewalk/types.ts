@@ -1515,6 +1515,234 @@ export const ZONE_BY_ID: Record<ForestZone, ZoneMeta> = ZONE_LIST.reduce(
   {} as Record<ForestZone, ZoneMeta>,
 );
 
+const OCEAN_NEIGHBORS = new Set<ForestZone>(['cove', 'seastacks', 'lagoon']);
+const CALDERA_ALLOWED = new Set<ForestZone>([
+  'springs',
+  'canyon',
+  'dunes',
+  'saltflats',
+  'quarry',
+  'cavern',
+  'peaks',
+  'steppe',
+  'ruins',
+]);
+const GLACIER_FORBIDDEN = new Set<ForestZone>([
+  'dunes',
+  'caldera',
+  'lagoon',
+  'jungleriver',
+  'ocean',
+  'cove',
+  'seastacks',
+  'bayou',
+  'willow',
+  'saltflats',
+  'bamboo',
+  'fungi',
+]);
+const CLOUDSEA_FORBIDDEN = new Set<ForestZone>([
+  'dunes',
+  'caldera',
+  'lagoon',
+  'jungleriver',
+  'ocean',
+  'cove',
+  'bayou',
+  'willow',
+  'saltflats',
+]);
+const WET_TROPICAL = new Set<ForestZone>([
+  'jungleriver',
+  'bayou',
+  'willow',
+  'lagoon',
+]);
+const WET_TROPICAL_FORBIDDEN = new Set<ForestZone>([
+  'dunes',
+  'saltflats',
+  'caldera',
+  'glacier',
+  'cloudsea',
+  'peaks',
+]);
+
+export function isValidBiomeTransition(a: ForestZone, b: ForestZone): boolean {
+  if (a === b) return false;
+  if (a === 'ocean' || b === 'ocean') {
+    const other = a === 'ocean' ? b : a;
+    if (!OCEAN_NEIGHBORS.has(other)) return false;
+  }
+  if (a === 'caldera' || b === 'caldera') {
+    const other = a === 'caldera' ? b : a;
+    if (!CALDERA_ALLOWED.has(other)) return false;
+  }
+  if (a === 'glacier' || b === 'glacier') {
+    const other = a === 'glacier' ? b : a;
+    if (GLACIER_FORBIDDEN.has(other)) return false;
+  }
+  if (a === 'cloudsea' || b === 'cloudsea') {
+    const other = a === 'cloudsea' ? b : a;
+    if (CLOUDSEA_FORBIDDEN.has(other)) return false;
+  }
+  if (WET_TROPICAL.has(a) && WET_TROPICAL_FORBIDDEN.has(b)) return false;
+  if (WET_TROPICAL.has(b) && WET_TROPICAL_FORBIDDEN.has(a)) return false;
+  return true;
+}
+
+const RAW_ZONE_BY_ID: Record<
+  ForestZone,
+  Omit<ZoneMeta, 'index' | 'progressStart' | 'progressMid'>
+> = RAW_ZONES.reduce(
+  (acc, z) => {
+    acc[z.id] = z;
+    return acc;
+  },
+  {} as Record<
+    ForestZone,
+    Omit<ZoneMeta, 'index' | 'progressStart' | 'progressMid'>
+  >,
+);
+
+function biomeTransitionCost(a: ForestZone, b: ForestZone): number {
+  const za = RAW_ZONE_BY_ID[a];
+  const zb = RAW_ZONE_BY_ID[b];
+  let cost =
+    Math.abs(za.climateElev - zb.climateElev) * 1.15 +
+    Math.abs(za.climateMoisture - zb.climateMoisture) * 1.15;
+  if (za.climateCoastal && zb.climateCoastal) cost -= 0.35;
+  return cost;
+}
+
+/**
+ * Generates a fresh, ecologically valid 29-biome closed Hamiltonian cycle using
+ * randomized Warnsdorff construction + valid 2-opt segment mixing, updating ZONE_LIST
+ * and ZONE_BY_ID in-place so the entire 3D world, terrain ecotones, and 3D map stay in sync.
+ */
+export function randomizeBiomeOrder(seed: number): ForestZone[] {
+  let s = seed >>> 0 || 1;
+  const rand = () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  const allIds = RAW_ZONES.map((z) => z.id);
+  const adj = new Map<ForestZone, ForestZone[]>();
+  for (const a of allIds) {
+    adj.set(
+      a,
+      allIds.filter((b) => isValidBiomeTransition(a, b)),
+    );
+  }
+
+  let bestCycle: ForestZone[] | null = null;
+  for (let attempt = 0; attempt < 48 && !bestCycle; attempt++) {
+    // Start at 'ocean' so its strict coastal entry/exit pair is locked immediately
+    const start: ForestZone = 'ocean';
+    const oceanNbs = [...(adj.get(start) ?? [])];
+    // Pick random exit neighbor for the closing wrap-around edge
+    const endIdx = Math.floor(rand() * oceanNbs.length);
+    const closingTarget = oceanNbs[endIdx];
+    const entryNbs = oceanNbs.filter((n) => n !== closingTarget);
+    const firstStep = entryNbs[Math.floor(rand() * entryNbs.length)];
+
+    const visited = new Set<ForestZone>([start, firstStep]);
+    const path: ForestZone[] = [start, firstStep];
+
+    let steps = 0;
+    const backtrack = (curr: ForestZone): boolean => {
+      if (++steps > 1400) return false;
+      if (path.length === allIds.length) {
+        return curr === closingTarget && isValidBiomeTransition(curr, start);
+      }
+      const needLast = path.length === allIds.length - 1;
+      const candidates = (adj.get(curr) ?? []).filter((n) => {
+        if (visited.has(n)) return false;
+        if (!needLast && n === closingTarget) return false;
+        if (needLast && n !== closingTarget) return false;
+        return true;
+      });
+      if (candidates.length === 0) return false;
+
+      // Warnsdorff degree + climate smoothness + seeded randomness
+      const scored = candidates.map((n) => {
+        const deg = (adj.get(n) ?? []).filter((m) => !visited.has(m)).length;
+        const score =
+          deg * 0.8 + biomeTransitionCost(curr, n) * 1.4 + rand() * 3.2;
+        return { n, score };
+      });
+      scored.sort((x, y) => x.score - y.score);
+
+      for (const { n } of scored) {
+        visited.add(n);
+        path.push(n);
+        if (backtrack(n)) return true;
+        path.pop();
+        visited.delete(n);
+      }
+      return false;
+    };
+
+    if (backtrack(firstStep)) {
+      bestCycle = path;
+    }
+  }
+
+  // Fallback to canonical order if all attempts exhausted
+  const cycle = bestCycle ?? [...allIds];
+
+  // Valid 2-opt segment reversals to maximize ordering variety while respecting every boundary rule
+  const n = cycle.length;
+  for (let iter = 0; iter < 140; iter++) {
+    const i = Math.floor(rand() * n);
+    const j = (i + 2 + Math.floor(rand() * (n - 3))) % n;
+    if (i >= j || j - i < 2 || (i === 0 && j === n - 1)) continue;
+    const a = cycle[i];
+    const b = cycle[(i + 1) % n];
+    const c = cycle[j];
+    const d = cycle[(j + 1) % n];
+    if (!isValidBiomeTransition(a, c) || !isValidBiomeTransition(b, d)) {
+      continue;
+    }
+    const oldCost = biomeTransitionCost(a, b) + biomeTransitionCost(c, d);
+    const newCost = biomeTransitionCost(a, c) + biomeTransitionCost(b, d);
+    if (newCost <= oldCost + 0.45) {
+      let l = i + 1;
+      let r = j;
+      while (l < r) {
+        const tmp = cycle[l];
+        cycle[l] = cycle[r];
+        cycle[r] = tmp;
+        l++;
+        r--;
+      }
+    }
+  }
+
+  // Random cyclic rotation + 50% direction reversal
+  const rot = Math.floor(rand() * n);
+  const rotated = cycle.slice(rot).concat(cycle.slice(0, rot));
+  if (rand() < 0.5) rotated.reverse();
+
+  // Apply in-place so all ES module consumers see the fresh order immediately
+  ZONE_LIST.length = 0;
+  for (let idx = 0; idx < rotated.length; idx++) {
+    const raw = RAW_ZONE_BY_ID[rotated[idx]];
+    const meta: ZoneMeta = {
+      ...raw,
+      index: idx,
+      progressStart: idx / ZONE_COUNT,
+      progressMid: (idx + 0.5) / ZONE_COUNT,
+    };
+    ZONE_LIST.push(meta);
+    ZONE_BY_ID[meta.id] = meta;
+  }
+
+  return rotated;
+}
+
 export interface WeatherDefinition {
   id: WeatherMood;
   label: string;
