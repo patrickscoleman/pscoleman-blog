@@ -483,17 +483,21 @@ export function NatureWalkCanvas() {
 
       {showPrelude && (
         <WelcomePrelude
-          dissolving={engineReady}
+          dissolving={entered && engineReady}
           onDone={() => setShowPrelude(false)}
         />
       )}
 
-      {!entered && (
-        <div className="nw-welcome">
+      {showPrelude && (
+        <div
+          className={`nw-welcome${entered ? ' nw-welcome--leaving' : ''}`}
+          aria-hidden={entered}
+        >
           <button
             type="button"
             className="nw-welcome-exit"
             onClick={handleExitToArt}
+            tabIndex={entered ? -1 : 0}
           >
             [ ART ]
           </button>
@@ -504,6 +508,7 @@ export function NatureWalkCanvas() {
               type="button"
               className="nw-welcome-btn"
               onClick={(e) => handleEnterWalk(true, e)}
+              tabIndex={entered ? -1 : 0}
             >
               [ ENTER WITH SOUND ]
             </button>
@@ -511,17 +516,10 @@ export function NatureWalkCanvas() {
               type="button"
               className="nw-welcome-silent"
               onClick={(e) => handleEnterWalk(false, e)}
+              tabIndex={entered ? -1 : 0}
             >
               [ ENTER SILENTLY ]
             </button>
-          </div>
-        </div>
-      )}
-
-      {entered && !engineReady && (
-        <div className="nw-welcome" aria-live="polite">
-          <div className="nw-welcome-center">
-            <div className="nw-welcome-title">· · ·</div>
           </div>
         </div>
       )}

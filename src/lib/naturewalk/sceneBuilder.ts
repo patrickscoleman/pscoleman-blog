@@ -238,6 +238,11 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
         uPsychPalette: { value: 0.0 },
         uPsychPattern: { value: 0.0 },
         uAurora: { value: 0.0 },
+        uSkyEvent: { value: 0.0 },
+        uSkyEventType: { value: 0.0 },
+        uSkyEventPalette: { value: 0.0 },
+        uSkyEventBeat: { value: 0.0 },
+        uMoonDir: { value: new THREE.Vector3(0.35, 0.55, -0.75).normalize() },
       },
       vertexShader: /* glsl */ `
         varying vec3 vWorldPos;
@@ -256,6 +261,11 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
         uniform float uPsychPalette;
         uniform float uPsychPattern;
         uniform float uAurora;
+        uniform float uSkyEvent;
+        uniform float uSkyEventType;
+        uniform float uSkyEventPalette;
+        uniform float uSkyEventBeat;
+        uniform vec3 uMoonDir;
         varying vec3 vWorldPos;
 
         float hash21(vec2 p) {
@@ -342,6 +352,89 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
             vec3 irid = skySpectralPalette(phase, uPsychPalette);
             float skyMask = smoothstep(0.12, 0.55, h);
             col = mix(col, col + irid * 0.44 * (0.4 + 0.6 * patMask), uPsychedelic * skyMask * 0.78);
+          }
+
+          // Dramatic Full-Sky Celestial / Atmospheric Phenomena (zero GPU cost when idle!)
+          if (uSkyEvent > 0.005) {
+            float fullSky = smoothstep(0.015, 0.20, h);
+            float evType = floor(uSkyEventType + 0.5);
+            if (evType < 0.5) {
+              // 0: Geomagnetic Corona Aurora — full-dome rayed curtains converging overhead
+              float az = atan(dir.z, dir.x);
+              float fold = skyFbm(vec2(az * 2.4 + uTime * 0.14, h * 1.4 - uTime * 0.09));
+              float fold2 = skyFbm(vec2(az * 4.2 - uTime * 0.18, h * 2.2 + fold * 1.6));
+              float rays = 0.50 + 0.50 * sin(az * 24.0 + fold * 13.0 + uTime * 1.15);
+              float curtain = smoothstep(0.24, 0.78, fold * 0.62 + fold2 * 0.38) * (0.42 + 0.58 * rays);
+              vec3 lowCol = vec3(0.10, 0.92, 0.64);
+              vec3 midCol = vec3(0.54, 0.28, 0.94);
+              vec3 topCol = vec3(0.88, 0.22, 0.48);
+              vec3 aurCol = mix(lowCol, midCol, smoothstep(0.14, 0.54, h));
+              aurCol = mix(aurCol, topCol, smoothstep(0.56, 0.92, h));
+              col += aurCol * curtain * uSkyEvent * fullSky * 0.95;
+            } else if (evType < 1.5) {
+              // 1: Celestial Rift / Galactic Nebula — tilted luminous great-circle dust lane + shockwave
+              vec3 riftN = normalize(vec3(0.36, 0.42, -0.83));
+              float bandDist = abs(dot(dir, riftN));
+              float bandEnv = exp(-bandDist * bandDist * 8.5);
+              vec2 p = dir.xz / (h + 0.30);
+              vec2 q = vec2(skyFbm(p * 1.5 + uTime * 0.05), skyFbm(p * 1.5 + vec2(3.8, -2.1) - uTime * 0.04));
+              float r = skyFbm(p * 1.9 + q * 2.4 + vec2(uTime * 0.03, -uTime * 0.025));
+              float knots = pow(clamp(r, 0.0, 1.0), 2.8);
+              float ringR = fract(uTime * 0.075) * 1.35;
+              float shock = exp(-pow((length(dir.xz) - ringR) / 0.065, 2.0)) * (1.0 - ringR * 0.55);
+              vec3 nebCol = skySpectralPalette(r * 1.35 + uTime * 0.06, uSkyEventPalette);
+              vec3 glow = nebCol * (bandEnv * (0.45 + 0.95 * knots) + shock * 0.72);
+              col += glow * uSkyEvent * fullSky * 0.92;
+            } else if (evType < 2.5) {
+              // 2: Eclipse Corona & 22-Degree Iridescent Atmospheric Halo
+              vec3 mDir = normalize(uMoonDir);
+              float mu = clamp(dot(dir, mDir), -1.0, 1.0);
+              float ang = acos(mu);
+              col *= mix(1.0, 0.42, uSkyEvent * fullSky);
+              float radialAng = atan(dir.y - mDir.y, dir.x - mDir.x);
+              float streamers = 0.45 + 0.55 * skyFbm(vec2(radialAng * 3.8 + uTime * 0.12, ang * 2.6 - uTime * 0.24));
+              float corona = exp(-ang * 3.6) * (0.55 + 0.95 * streamers);
+              float halo22 = exp(-pow((ang - 0.384) / 0.042, 2.0));
+              float halo44 = exp(-pow((ang - 0.768) / 0.065, 2.0)) * 0.42;
+              vec3 haloCol = skySpectralPalette(ang * 4.2 + uTime * 0.08, uSkyEventPalette);
+              vec3 eclCol = vec3(0.96, 0.88, 0.76) * corona + haloCol * (halo22 * 0.85 + halo44);
+              col += eclCol * uSkyEvent * fullSky * 0.95;
+            } else if (evType < 3.5) {
+              // 3: Spherical Harmonic Sky Vault — Re(Y_l^m(theta, phi)) cathedral standing waves
+              float theta = acos(clamp(dir.y, 0.0, 1.0));
+              float phi = atan(dir.z, dir.x);
+              float sh1 = sin(theta * 4.0) * cos(phi * 3.0 + uTime * 0.26);
+              float sh2 = sin(theta * 6.0 - uTime * 0.20) * sin(phi * 5.0 - uTime * 0.18);
+              float sh = sh1 + sh2 * 0.72;
+              float nodal = 1.0 - smoothstep(0.0, 0.36, abs(sh));
+              float crest = smoothstep(0.45, 1.25, abs(sh)) * 0.42;
+              vec3 harmCol = skySpectralPalette(sh * 0.55 + uTime * 0.07, uSkyEventPalette);
+              float beatLift = 1.0 + uSkyEventBeat * 0.28;
+              col += harmCol * (nodal * 0.82 + crest) * beatLift * uSkyEvent * fullSky * 0.88;
+            } else {
+              // 4: Ionized Meteor Cascade & Comet Fan — full-dome streaking meteors + wide comet dust tail
+              vec3 cometAxis = normalize(vec3(-0.32, 0.46, -0.82));
+              float cAng = acos(clamp(dot(dir, cometAxis), -1.0, 1.0));
+              float fan = exp(-cAng * 2.3) * (0.42 + 0.58 * skyFbm(dir.xz * 3.4 - uTime * 0.16));
+              vec3 metGlow = vec3(0.42, 0.76, 0.94) * fan * 0.62;
+              float az = atan(dir.z, dir.x);
+              for (int i = 0; i < 5; i++) {
+                float fi = float(i);
+                float laneAz = -2.4 + fi * 1.15 + sin(fi * 4.3) * 0.35;
+                float speed = 0.26 + fi * 0.045;
+                float phase = fract(uTime * speed + fi * 0.29);
+                float headH = mix(0.92, 0.10, phase);
+                float headAz = laneAz + phase * 0.95;
+                float dAz = abs(atan(sin(az - headAz), cos(az - headAz)));
+                float along = h - headH;
+                float tailMask = smoothstep(0.0, 0.03, along) * smoothstep(0.32, 0.0, along);
+                float streak = exp(-dAz * 34.0) * tailMask * sin(phase * 3.14159);
+                float head = exp(-(dAz * dAz * 700.0 + along * along * 280.0)) * sin(phase * 3.14159);
+                vec3 mCol = mix(vec3(0.35, 0.95, 0.82), vec3(1.0, 0.92, 0.68), smoothstep(0.18, 0.0, along));
+                metGlow += mCol * (streak * 1.15 + head * 1.6);
+              }
+              col += metGlow * uSkyEvent * fullSky;
+            }
           }
 
           gl_FragColor = vec4(col, 1.0);
@@ -3576,6 +3669,23 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   const meteorStart = new THREE.Vector3();
   const meteorDir = new THREE.Vector3();
 
+  // Occasional Dramatic Full-Sky Celestial Events (every 65-110s, first arrives at 28-52s)
+  let skyEventCooldown = 28 + rng() * 24;
+  let skyEventAge = 999;
+  let skyEventDuration = 22;
+  let skyEventType = Math.floor(rng() * 5);
+  const baseHemiSkyColor = new THREE.Color(0xa3c8c0);
+  const skyEventTintTmp = new THREE.Color();
+  const moonDirTmp = new THREE.Vector3();
+  const SKY_EVENT_TINTS = [0x38e0a8, 0x8a68e8, 0xe8c896, 0x58c4e8, 0x62d8e8];
+  const SKY_EVENT_FORMULAS = [
+    'GEOMAGNETIC AURORA · I(θ,φ) = Σ Aₙ·e⁻⁽ʰ⁻ʰ⁰⁾²·fbm(φ,t)',
+    'CELESTIAL RIFT · ρ(d) = e⁻⁽ⁿ·ᵈ⁾²·fbm(p+fbm(p))',
+    'ECLIPSE CORONA · I(α) = e⁻ᵏᵅ·fbm(θ) + e⁻⁽ᵅ⁻²²°⁾²',
+    'SPHERICAL HARMONIC · Re(Y₄³(θ,φ)+0.7Y₆⁵(θ,φ))·eⁱωᵗ',
+    'METEOR CASCADE · I = Σ e⁻ᵏ|Δφ|·tail(h−h₀(t))',
+  ];
+
   const mutateSector = (sectorIndex: number, seed: number) => {
     const mRng = createRng(seed);
     buildSectorCurios(sectorIndex % 8, seed);
@@ -3812,6 +3922,27 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     skyMaterial.uniforms.uPsychedelic.value = psychedelicStrength;
     lichtenbergMat.uniforms.uTime.value = elapsed;
 
+    // Dramatic Full-Sky Celestial Event state machine (zero GPU cost when idle)
+    skyEventCooldown -= delta;
+    if (skyEventCooldown <= 0 && skyEventAge >= skyEventDuration) {
+      skyEventAge = 0;
+      skyEventDuration = 18 + rng() * 8;
+      skyEventCooldown = 65 + rng() * 45;
+      skyEventType = (skyEventType + 1 + Math.floor(rng() * 4)) % 5;
+      skyMaterial.uniforms.uSkyEventType.value = skyEventType;
+      skyMaterial.uniforms.uSkyEventPalette.value = Math.floor(rng() * 6);
+    }
+    let skyEventStrength = 0;
+    if (skyEventAge < skyEventDuration) {
+      skyEventAge += delta;
+      const envT = THREE.MathUtils.clamp(skyEventAge / skyEventDuration, 0, 1);
+      skyEventStrength = Math.sin(envT * Math.PI) ** 1.3;
+    }
+    skyMaterial.uniforms.uSkyEvent.value = skyEventStrength;
+    skyMaterial.uniforms.uSkyEventBeat.value = pulse;
+    moonDirTmp.copy(moonMesh.position).sub(cameraPos).normalize();
+    skyMaterial.uniforms.uMoonDir.value.copy(moonDirTmp);
+
     // 6-Fold Hexagonal Ice-Crystal Moon Halo in cold alpine/glacial/snow biomes
     const isColdSky =
       zone === 'peaks' ||
@@ -3831,6 +3962,14 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     const cloudVeil = 0.5 + 0.5 * fbm2D(elapsed * 0.038, 2.7, 3);
     moonLight.intensity = 3.15 + cloudVeil * 0.95;
     hemiLight.intensity = 1.18 + cloudVeil * 0.22;
+    if (skyEventStrength > 0.01) {
+      skyEventTintTmp.setHex(SKY_EVENT_TINTS[skyEventType] ?? 0x58c4e8);
+      hemiLight.color
+        .copy(baseHemiSkyColor)
+        .lerp(skyEventTintTmp, skyEventStrength * 0.22);
+    } else {
+      hemiLight.color.copy(baseHemiSkyColor);
+    }
     rimLight.color
       .set(zMeta.mapColorAccent)
       .lerp(new THREE.Color(0xd8eef8), 0.45);
@@ -4199,6 +4338,9 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
 
     if (leafFormula) {
       activeFormulas.unshift(leafFormula);
+    }
+    if (skyEventStrength > 0.14) {
+      activeFormulas.unshift(SKY_EVENT_FORMULAS[skyEventType]);
     }
 
     // Live-ticking secondary physics equation (f2): active weather PDE OR GPU traveling wind wave!

@@ -740,6 +740,14 @@ export const GUIDE_WEATHER: GuideSystem[] = [
     summary:
       'Coupled pitch-roll leaf flutter and buoyant golden spore/pollen plumes drifting in stochastic OU wind.',
   },
+  {
+    name: 'Full-Sky Celestial Phenomena (5 Modes)',
+    category: 'Celestial / Atmospheric',
+    locations: 'Global Sky Dome (every 65–110s, reflected on all water)',
+    equation: 'Re(Yₗᵐ(θ,φ)), e⁻⁽ⁿ·ᵈ⁾²·fbm, 22° halo & rayed aurora',
+    summary:
+      'Occasional full-vault spectacles: Geomagnetic Corona Aurora, Celestial Galactic Rift, Eclipse Corona with 22° iridescent halo, music-reactive Spherical Harmonic Vault, and Ionized Meteor Cascade with comet dust fan.',
+  },
 ];
 
 export const GUIDE_AUDIO_SHADER: GuideSystem[] = [
