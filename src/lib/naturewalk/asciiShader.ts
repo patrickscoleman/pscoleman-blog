@@ -538,22 +538,30 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     vec3 sU = texture2D(tScene, clamp(sampleUv + vec2(0.0,  tap.y), 0.001, 0.999)).rgb;
     vec3 hdrRgb = (sL + sR + sD + sU) * 0.25;
 
-    // Selective 8-tap HDR Corona Bloom: emissive light sources (fire, lava, lanterns, moon, fireflies, mushrooms, crystals)
-    vec2 bloomR = (cellSize * 2.25) / uResolution;
+    // Dual-Stage Selective HDR Corona Bloom: tight inner halo (2.15x) + wide outer glow (4.6x) strictly for > 0.90 HDR!
+    vec2 bloomR = (cellSize * 2.15) / uResolution;
     vec3 bSum = vec3(0.0);
-    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2( bloomR.x, 0.0), 0.001, 0.999)).rgb - 0.88);
-    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(-bloomR.x, 0.0), 0.001, 0.999)).rgb - 0.88);
-    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(0.0,  bloomR.y), 0.001, 0.999)).rgb - 0.88);
-    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(0.0, -bloomR.y), 0.001, 0.999)).rgb - 0.88);
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2( bloomR.x, 0.0), 0.001, 0.999)).rgb - 0.90);
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(-bloomR.x, 0.0), 0.001, 0.999)).rgb - 0.90);
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(0.0,  bloomR.y), 0.001, 0.999)).rgb - 0.90);
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(0.0, -bloomR.y), 0.001, 0.999)).rgb - 0.90);
     vec2 bDiag = bloomR * 0.72;
-    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2( bDiag.x,  bDiag.y), 0.001, 0.999)).rgb - 0.88);
-    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(-bDiag.x,  bDiag.y), 0.001, 0.999)).rgb - 0.88);
-    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2( bDiag.x, -bDiag.y), 0.001, 0.999)).rgb - 0.88);
-    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(-bDiag.x, -bDiag.y), 0.001, 0.999)).rgb - 0.88);
-    vec3 hdrCorona = (bSum * 0.125) * 0.82;
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2( bDiag.x,  bDiag.y), 0.001, 0.999)).rgb - 0.90);
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(-bDiag.x,  bDiag.y), 0.001, 0.999)).rgb - 0.90);
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2( bDiag.x, -bDiag.y), 0.001, 0.999)).rgb - 0.90);
+    bSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(-bDiag.x, -bDiag.y), 0.001, 0.999)).rgb - 0.90);
+
+    vec2 wideR = (cellSize * 4.6) / uResolution;
+    vec3 wSum = vec3(0.0);
+    wSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2( wideR.x,  wideR.y * 0.6), 0.001, 0.999)).rgb - 0.92);
+    wSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(-wideR.x,  wideR.y * 0.6), 0.001, 0.999)).rgb - 0.92);
+    wSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2( wideR.x, -wideR.y * 0.6), 0.001, 0.999)).rgb - 0.92);
+    wSum += max(vec3(0.0), texture2D(tScene, clamp(sampleUv + vec2(-wideR.x, -wideR.y * 0.6), 0.001, 0.999)).rgb - 0.92);
+
+    vec3 hdrCorona = (bSum * 0.125) * 0.88 + (wSum * 0.25) * 0.44;
 
     vec3 combinedHdr = hdrRgb + hdrCorona;
-    vec3 sceneRgb = acesFilm(combinedHdr * 1.08);
+    vec3 sceneRgb = acesFilm(combinedHdr * 1.12);
     float hdrExcess = max(0.0, dot(combinedHdr, vec3(0.299, 0.587, 0.114)) - 0.78);
 
     // Zero-cost hardware DepthTexture silhouette & linear distance sampling (+ optional wavy edge bend!)
@@ -622,11 +630,11 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     // Distant heat lightning sheet flash illuminating the upper horizon/sky from behind
     float lightningGlow = uLightningFlash * smoothstep(0.32, 0.92, cellCenterUv.y) * 0.42;
 
-    // Balanced contrast & S-curve preserving rich interior shadows/highlights while keeping mid-ground legible
-    float combined = lum + lanternBoost + mistLift + musicRipple + weatherGlow + lightningGlow + hdrExcess * 0.42;
-    float linearRange = smoothstep(0.035, 0.80, combined);
+    // Expanded contrast range & deeper filmic S-curve: velvety nocturnal shadows + reserved highlight/HDR headroom!
+    float combined = lum + lanternBoost + mistLift + musicRipple + weatherGlow + lightningGlow + hdrExcess * 0.52;
+    float linearRange = smoothstep(0.042, 0.84, combined);
     float sCurve = linearRange * linearRange * (3.0 - 2.0 * linearRange);
-    float nocturnalLum = mix(linearRange, sCurve, 0.36);
+    float nocturnalLum = mix(linearRange, sCurve, 0.48);
 
     // Seamless dither-pattern morphing: Bayer 4x4 <-> diagonal ink crosshatch <-> organic stipple
     // Anchored to rawCell so the dither fabric stays completely stationary during content slides
@@ -787,13 +795,18 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
 
     float glyphMask = sampleGlyph(glyphIdx, cellUv);
 
-    float qSteps = 12.0;
-    vec3 rawGlyphColor = gradeOrganicColor(sceneRgb, min(1.0, ditheredLum * 1.28 + 0.08));
+    float qSteps = 14.0;
+    // Reserve 0.80..1.00 luminance headroom exclusively for lit highlights, found-edges & HDR emissive cores!
+    float baseTargetLum = min(0.84, pow(ditheredLum, 1.08) * 0.84 + 0.02);
+    float hdrTargetLum = mix(baseTargetLum, 1.0, clamp(emissiveLift * 0.92 + specBoost * 2.5, 0.0, 1.0));
+    vec3 rawGlyphColor = gradeOrganicColor(sceneRgb, hdrTargetLum);
     // Cool-horizon atmospheric perspective tint (exempting glowing HDR light sources!)
-    vec3 farTint = vec3(0.22, 0.34, 0.48) * (0.42 + 0.58 * ditheredLum);
+    vec3 farTint = vec3(0.20, 0.32, 0.46) * (0.38 + 0.62 * ditheredLum);
     rawGlyphColor = mix(rawGlyphColor, farTint, smoothstep(0.32, 0.92, normDepth) * 0.26 * (1.0 - emissiveLift));
-    // Direct luminous lift for glowing fireflies, mushrooms, crystals, lanterns, lava & embers
-    rawGlyphColor = min(vec3(1.0), rawGlyphColor + hdrCorona * 0.55);
+    // Direct luminous corona lift + incandescent core roll-off on blazing HDR light sources
+    rawGlyphColor = min(vec3(1.0), rawGlyphColor + hdrCorona * 0.72);
+    float coreRoll = smoothstep(0.35, 1.65, hdrExcess) * 0.62;
+    rawGlyphColor = mix(rawGlyphColor, vec3(1.0, 0.98, 0.94), coreRoll);
     if (isDepthContour) {
       // Sharp found-edge rim tint: crisp moonlit silver or warm local flash bounce
       if (flashRim > 0.08) {
@@ -850,8 +863,10 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
       glyphColor = mix(glyphColor, splitTint, smoothstep(0.44, 0.78, ditheredLum) * uLunarSplit * 0.82);
     }
 
-    float stipple = ditheredLum > 0.13 ? step(bayer4x4(floor(frag / 2.0)), ditheredLum * 0.23) : 0.0;
-    vec3 bgStipple = mix(uColorBg, glyphColor * 0.22, stipple);
+    float stipple = ditheredLum > 0.14 ? step(bayer4x4(floor(frag / 2.0)), ditheredLum * 0.20) : 0.0;
+    vec3 bgStipple = mix(uColorBg, glyphColor * 0.20, stipple);
+    // Radiant HDR cell backdrop so glowing lanterns, fireflies, mushrooms, crystals & flames truly emit light!
+    bgStipple = min(vec3(0.95), bgStipple + acesFilm(hdrCorona * 1.6) * 0.42);
 
     vec3 outColor = mix(bgStipple, glyphColor, glyphMask);
 
