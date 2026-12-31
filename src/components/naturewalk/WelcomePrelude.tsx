@@ -174,13 +174,13 @@ const PRELUDE_FRAGMENT_SHADER = /* glsl */ `
     float rBase = length(pBase);
     float organicNoise = fbm(pBase * 2.8 + vec2(uSeed * 0.13, -uTime * 0.08));
 
-    // Stage 1: Organic 2.2s ink-soak radial awakening from center horizon
+    // Stage 1: Organic 1.3s ink-soak radial awakening from center horizon (strict edge0 < edge1 for GLSL ES / Safari Metal!)
     float introRadius = mix(-0.18, 1.38, uIntro);
-    float introReveal = smoothstep(
-      introRadius + 0.24,
+    float introReveal = (1.0 - smoothstep(
       introRadius - 0.14,
+      introRadius + 0.24,
       rBase + (organicNoise - 0.5) * 0.34
-    ) * smoothstep(0.0, 0.16, uIntro);
+    )) * smoothstep(0.0, 0.16, uIntro);
 
     // Stage 2: Smooth 1.15s horizon-aperture handoff into the live 3D scene
     float dissolveMask = 1.0;
@@ -222,7 +222,7 @@ const PRELUDE_FRAGMENT_SHADER = /* glsl */ `
     float fB = evalBlendedField(p - vec2(disp, 0.0), uTime);
 
     // Restrained nocturnal horizon vignette + intro crystallization + aperture thinning
-    float horizonMask = smoothstep(1.02, 0.14, rCenter);
+    float horizonMask = 1.0 - smoothstep(0.14, 1.02, rCenter);
     float densityScale = introReveal * mix(0.25, 1.0, dissolveMask);
     float lum = clamp(
       (fR * 0.3 + fG * 0.45 + fB * 0.25) * (0.26 + 0.64 * horizonMask) * densityScale + rimShimmer * 0.24,
@@ -329,8 +329,8 @@ export function WelcomePrelude({ dissolving, onDone }: WelcomePreludeProps) {
 
       const elapsed = (now - startTime) * 0.001;
 
-      // 2.2s smooth cubic-out awakening
-      const rawIntro = Math.min(1, elapsed / 2.2);
+      // 1.3s smooth cubic-out awakening
+      const rawIntro = Math.min(1, elapsed / 1.3);
       const introEased = 1 - (1 - rawIntro) ** 3;
 
       // Living idle cross-morph every 11s (3.5s smooth crossfade)
@@ -352,9 +352,10 @@ export function WelcomePrelude({ dissolving, onDone }: WelcomePreludeProps) {
       const morphSmooth = morphRaw * morphRaw * (3 - 2 * morphRaw);
 
       let dissolveEased = 0;
-      if (dissolvingRef.current) {
+      // Wait for at least 1.05s of prelude bloom before smoothly opening the horizon aperture into the 3D scene
+      if (dissolvingRef.current && elapsed >= 1.05) {
         if (dissolveStart === null) dissolveStart = now;
-        const p = Math.min(1, (now - dissolveStart) / 1150);
+        const p = Math.min(1, (now - dissolveStart) / 1250);
         // Smoothstep ease-in-out for cinematic horizon-aperture reveal
         dissolveEased = p * p * (3 - 2 * p);
         if (p >= 1) {

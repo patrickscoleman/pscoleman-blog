@@ -59,6 +59,7 @@ export function NatureWalkCanvas() {
 
   const [hud, setHud] = useState<ForestHudState>(INITIAL_HUD);
   const [entered, setEntered] = useState(false);
+  const [welcomeMounted, setWelcomeMounted] = useState(true);
   const [engineReady, setEngineReady] = useState(false);
   const [showPrelude, setShowPrelude] = useState(true);
   const pendingEnterRef = useRef<boolean | null>(null);
@@ -141,6 +142,12 @@ export function NatureWalkCanvas() {
       engineRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    if (!entered) return;
+    const t = window.setTimeout(() => setWelcomeMounted(false), 450);
+    return () => window.clearTimeout(t);
+  }, [entered]);
 
   useEffect(() => {
     engineRef.current?.setMapOpen(mapOpen);
@@ -483,12 +490,12 @@ export function NatureWalkCanvas() {
 
       {showPrelude && (
         <WelcomePrelude
-          dissolving={entered && engineReady}
+          dissolving={engineReady}
           onDone={() => setShowPrelude(false)}
         />
       )}
 
-      {showPrelude && (
+      {welcomeMounted && (
         <div
           className={`nw-welcome${entered ? ' nw-welcome--leaving' : ''}`}
           aria-hidden={entered}
