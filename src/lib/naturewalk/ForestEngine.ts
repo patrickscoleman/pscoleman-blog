@@ -315,6 +315,7 @@ export class ForestEngine {
     this.temporalMaterial = createTemporalBlendMaterial(
       this.sceneRT.texture,
       this.temporalRTA.texture,
+      this.sceneRT.depthTexture as THREE.Texture,
     );
     const quadGeo = new THREE.PlaneGeometry(2, 2);
     this.temporalScene.add(new THREE.Mesh(quadGeo, this.temporalMaterial));
@@ -1375,10 +1376,14 @@ export class ForestEngine {
     const tu = this.temporalMaterial.uniforms;
     tu.tCurrent.value = this.sceneRT.texture;
     tu.tPrevious.value = prevRT.texture;
+    tu.tDepth.value = this.sceneRT.depthTexture;
     tu.uTime.value = this.elapsed;
     tu.uDelta.value = delta;
     tu.uFirstFrame.value = this.isFirstFrame ? 1.0 : 0.0;
     tu.uPalimpsest.value = palimpsest;
+    tu.uPanSpeed.value = this.reducedMotion
+      ? 0
+      : THREE.MathUtils.clamp(mouseSpeed * 0.55, 0, 1);
     this.isFirstFrame = false;
 
     this.renderer.setRenderTarget(writeRT);

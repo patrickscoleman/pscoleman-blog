@@ -124,10 +124,14 @@ const TEMPORAL_FRAGMENT_SHADER = /* glsl */ `
 
   uniform sampler2D tCurrent;
   uniform sampler2D tPrevious;
+  uniform sampler2D tDepth;
   uniform float uTime;
   uniform float uDelta;
   uniform float uFirstFrame;
   uniform float uPalimpsest; // V16: Calligraphic highlight-only persistence trails (no circle!)
+  uniform float uPanSpeed;   // 0..1 live gaze-pan velocity for tactile painterly turn smear
+  uniform float uCamNear;
+  uniform float uCamFar;
 
   varying vec2 vUv;
 
@@ -159,6 +163,11 @@ const TEMPORAL_FRAGMENT_SHADER = /* glsl */ `
     return v;
   }
 
+  float linearizeDepth(float z) {
+    float ndc = z * 2.0 - 1.0;
+    return (2.0 * uCamNear * uCamFar) / max(0.0001, uCamFar + uCamNear - ndc * (uCamFar - uCamNear));
+  }
+
   void main() {
     vec3 curr = texture2D(tCurrent, vUv).rgb;
     if (uFirstFrame > 0.5) {
@@ -167,17 +176,30 @@ const TEMPORAL_FRAGMENT_SHADER = /* glsl */ `
     }
     vec3 prev = texture2D(tPrevious, vUv).rgb;
 
+    float dC = linearizeDepth(texture2D(tDepth, vUv).r);
     float patchTempo = fbm(vUv * vec2(3.2, 2.4) + vec2(uTime * 0.06, -uTime * 0.03));
-    float depthSpeed = mix(18.0, 10.5, smoothstep(0.12, 0.82, vUv.y));
-    float rate = depthSpeed * (0.72 + patchTempo * 0.56);
+
+    // Depth-aware temporal rate: crisp on foreground/mid-ground shapes (<45m), dreamy 5-7 frame drift in distance (>45m)
+    float depthRate = mix(15.5, 4.6, smoothstep(26.0, 72.0, dC));
+    // Tactile painterly charcoal/ink smear while panning gaze, snapping crisply back when gaze settles
+    float panMod = mix(1.0, 0.44, clamp(uPanSpeed, 0.0, 1.0));
+    float rate = depthRate * panMod * (0.76 + patchTempo * 0.48);
 
     float currLum = dot(curr, vec3(0.299, 0.587, 0.114));
     float prevLum = dot(prev, vec3(0.299, 0.587, 0.114));
     float flashBoost = smoothstep(0.50, 0.92, currLum) * 14.0;
 
     float diff = abs(currLum - prevLum);
-    float settle = smoothstep(0.006, 0.038, diff);
-    float alpha = 1.0 - exp(-uDelta * (rate * (0.48 + 0.52 * settle) + settle * 14.0 + flashBoost));
+    float settle = smoothstep(0.008, 0.048, diff);
+    // Foreground/mid-ground edges snap fast when walking steadily so trunks stay locked to tDepth silhouettes
+    float nearLock = (1.0 - smoothstep(22.0, 56.0, dC)) * (1.0 - uPanSpeed * 0.65);
+    float alpha = 1.0 - exp(-uDelta * (rate * (0.52 + 0.48 * settle) + settle * 11.0 * nearLock + flashBoost));
+
+    // Retinal persistence-of-vision light trails on glowing highlights (fireflies, embers, lanterns, water glints)
+    if (prevLum > 0.50 && currLum < prevLum) {
+      float glowTrail = smoothstep(0.50, 0.88, prevLum) * 0.80;
+      alpha = mix(alpha, 0.22, glowTrail);
+    }
 
     // V16 Glitch: Calligraphic Palimpsest Trails (bright highlights linger smoothly as ink-trails!)
     if (uPalimpsest > 0.01) {
@@ -185,7 +207,7 @@ const TEMPORAL_FRAGMENT_SHADER = /* glsl */ `
       alpha = mix(alpha, 0.045, brightPrev * uPalimpsest);
     }
 
-    vec3 blended = mix(prev, curr, clamp(alpha, 0.005, 0.96));
+    vec3 blended = mix(prev, curr, clamp(alpha, 0.005, 0.95));
     // Pack temporal motion-blur energy into alpha channel for motion-only rainbow shimmer!
     float motionEnergy = clamp(diff * 8.5, 0.0, 1.0);
     gl_FragColor = vec4(blended, motionEnergy);
@@ -195,6 +217,7 @@ const TEMPORAL_FRAGMENT_SHADER = /* glsl */ `
 export function createTemporalBlendMaterial(
   currentTexture: THREE.Texture,
   previousTexture: THREE.Texture,
+  depthTexture: THREE.Texture,
 ): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     vertexShader: VERTEX_SHADER,
@@ -204,10 +227,14 @@ export function createTemporalBlendMaterial(
     uniforms: {
       tCurrent: { value: currentTexture },
       tPrevious: { value: previousTexture },
+      tDepth: { value: depthTexture },
       uTime: { value: 0 },
       uDelta: { value: 0.016 },
       uFirstFrame: { value: 1.0 },
       uPalimpsest: { value: 0.0 },
+      uPanSpeed: { value: 0.0 },
+      uCamNear: { value: 0.15 },
+      uCamFar: { value: 520.0 },
     },
   });
 }
