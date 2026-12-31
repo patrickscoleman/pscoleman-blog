@@ -192,7 +192,7 @@ const PRELUDE_FRAGMENT_SHADER = /* glsl */ `
     float organic = fbm(pA * 2.9 + vec2(uSeed * 0.17, -uTime * 0.09));
     float organic2 = fbm(pB * 4.2 + vec2(-uTime * 0.12, uSeed * 0.31));
 
-    // --- 5 ASYMMETRIC GLITCH-PSYCHEDELIC REVEAL ARCHETYPES (strict low < high smoothstep!) ---
+    // --- 5 SOFT ASYMMETRIC GLITCH-PSYCHEDELIC FADE-INS (no hard swipe/wipe; strict low < high smoothstep!) ---
     float revMode = floor(uRevealMode + 0.5);
     float introReveal = 1.0;
     float introEdgeGlow = 0.0;
@@ -204,82 +204,77 @@ const PRELUDE_FRAGMENT_SHADER = /* glsl */ `
     float colId = floor(cellCoord.x / 7.0);
     float bandHash = hash12(vec2(bandId, uSeed * 1.3));
     float colHash = hash12(vec2(colId, uSeed * 2.7));
+    float introBell = sin(uIntro * 3.14159);
 
     if (revMode < 0.5) {
-      // 0: Asymmetric Shear & Band-Tear Sweep from random diagonal corner
-      float proj = dot(sampleUv - vec2(0.5), axis) + 0.5;
-      float bandDelay = (bandHash - 0.5) * 0.34 + (colHash - 0.5) * 0.16;
-      float front = mix(-0.28, 1.35, uIntro) + bandDelay;
-      float dist = proj + (organic - 0.5) * 0.18;
-      introReveal = 1.0 - smoothstep(front - 0.12, front + 0.14, dist);
-      introEdgeGlow = exp(-pow((dist - front) / 0.11, 2.0)) * (1.0 - smoothstep(0.82, 1.0, uIntro));
-      introShearX = (bandHash - 0.5) * 0.24 * introEdgeGlow;
-      introShearY = (colHash - 0.5) * 0.14 * introEdgeGlow;
+      // 0: Asymmetric Staggered Glitch-Band Fade-In (bands fade up in place with prism shear, no swipe!)
+      float delay = bandHash * 0.36 + organic * 0.24;
+      introReveal = smoothstep(delay, delay + 0.54, uIntro);
+      introEdgeGlow = introReveal * (1.0 - introReveal) * 2.6;
+      introShearX = (bandHash - 0.5) * 0.14 * introBell * (0.4 + 0.6 * introEdgeGlow);
+      introShearY = (colHash - 0.5) * 0.06 * introBell;
     } else if (revMode < 1.5) {
-      // 1: Dual Off-Center Fractal Caustic Bloom
-      float radA = mix(-0.18, 1.48, uIntro);
-      float radB = mix(-0.36, 1.32, smoothstep(0.14, 1.0, uIntro));
-      float dA = rA + (organic - 0.5) * 0.44;
-      float dB = rB + (organic2 - 0.5) * 0.38;
-      float revA = 1.0 - smoothstep(radA - 0.14, radA + 0.20, dA);
-      float revB = 1.0 - smoothstep(radB - 0.14, radB + 0.20, dB);
-      introReveal = clamp(max(revA, revB * 0.92), 0.0, 1.0);
-      introEdgeGlow = (exp(-pow((dA - radA) / 0.11, 2.0)) + exp(-pow((dB - radB) / 0.11, 2.0))) * (1.0 - smoothstep(0.84, 1.0, uIntro));
-      introShearX = (organic - 0.5) * 0.12 * introEdgeGlow;
+      // 1: Dual Off-Center Soft Caustic Fade (wide feathered fBM blooms fading gently out of the void)
+      float fieldA = (1.0 - smoothstep(0.05, 1.45, rA + (organic - 0.5) * 0.55));
+      float fieldB = (1.0 - smoothstep(0.05, 1.35, rB + (organic2 - 0.5) * 0.50));
+      float localDelay = (1.0 - clamp(max(fieldA, fieldB * 0.9), 0.0, 1.0)) * 0.48;
+      introReveal = smoothstep(localDelay, localDelay + 0.52, uIntro);
+      introEdgeGlow = introReveal * (1.0 - introReveal) * 2.8;
+      introShearX = (organic - 0.5) * 0.08 * introEdgeGlow;
     } else if (revMode < 2.5) {
-      // 2: Multi-Script Glyph Rustle & Signal Lock-In
-      float patchVal = organic * 0.65 + organic2 * 0.35;
-      float thresh = mix(1.08, -0.18, uIntro);
-      introReveal = smoothstep(thresh - 0.16, thresh + 0.14, patchVal);
-      introEdgeGlow = exp(-pow((patchVal - thresh) / 0.12, 2.0)) * (1.0 - smoothstep(0.85, 1.0, uIntro));
-      rustleIntensity = (1.0 - smoothstep(0.25, 0.95, uIntro)) * 0.85 + introEdgeGlow * 0.9;
-      introShearX = (hash12(vec2(bandId, floor(uTime * 14.0))) - 0.5) * 0.10 * rustleIntensity;
+      // 2: Multi-Script Glyph Rustle & Asymmetric Patch Fade-In
+      float patchVal = organic * 0.62 + organic2 * 0.38;
+      float localDelay = (1.0 - patchVal) * 0.48;
+      introReveal = smoothstep(localDelay, localDelay + 0.52, uIntro);
+      introEdgeGlow = introReveal * (1.0 - introReveal) * 2.6;
+      rustleIntensity = (1.0 - smoothstep(0.20, 0.95, uIntro)) * 0.85 + introEdgeGlow * 0.7;
+      introShearX = (hash12(vec2(bandId, floor(uTime * 12.0))) - 0.5) * 0.08 * rustleIntensity;
     } else if (revMode < 3.5) {
-      // 3: Chladni Nodal Ignition & Ink-Bleed
-      float chladni = abs(
-        cos(3.0 * pA.x * 3.1 + uAngle) * cos(5.0 * pA.y * 3.1)
-        - cos(5.0 * pA.x * 3.1) * cos(3.0 * pA.y * 3.1 - uAngle)
+      // 3: Chladni Nodal Shimmer Fade (standing-wave ribbons fade up first, basins follow softly)
+      float chladni = clamp(
+        abs(
+          cos(3.0 * pA.x * 2.8 + uAngle) * cos(5.0 * pA.y * 2.8)
+          - cos(5.0 * pA.x * 2.8) * cos(3.0 * pA.y * 2.8 - uAngle)
+        ) * 0.55,
+        0.0,
+        1.0
       );
-      float bleedWidth = mix(0.02, 1.45, uIntro * uIntro);
-      float dist = chladni + (organic - 0.5) * 0.25;
-      introReveal = 1.0 - smoothstep(bleedWidth - 0.14, bleedWidth + 0.16, dist);
-      introEdgeGlow = exp(-pow((dist - bleedWidth) / 0.12, 2.0)) * (1.0 - smoothstep(0.84, 1.0, uIntro));
+      float localDelay = clamp(chladni * 0.42 + (organic - 0.5) * 0.24, 0.0, 0.52);
+      introReveal = smoothstep(localDelay, localDelay + 0.50, uIntro);
+      introEdgeGlow = introReveal * (1.0 - introReveal) * 2.7;
     } else {
-      // 4: Twin Staggered Phase-Ripple Interference
-      float w1 = mix(-0.1, 1.55, uIntro);
-      float w2 = mix(-0.35, 1.45, smoothstep(0.18, 1.0, uIntro));
-      float wave1 = (1.0 - smoothstep(w1 - 0.12, w1 + 0.16, rA)) * (0.55 + 0.45 * cos((rA - w1) * 26.0));
-      float wave2 = (1.0 - smoothstep(w2 - 0.12, w2 + 0.16, rB)) * (0.55 + 0.45 * cos((rB - w2) * 24.0));
-      introReveal = clamp((wave1 + wave2) * 0.88 + smoothstep(0.45, 0.96, uIntro) * 0.72, 0.0, 1.0);
-      introEdgeGlow = (exp(-pow((rA - w1) / 0.09, 2.0)) + exp(-pow((rB - w2) / 0.09, 2.0))) * (1.0 - smoothstep(0.85, 1.0, uIntro));
-      introShearX = sin((rA - w1) * 22.0) * 0.04 * introEdgeGlow;
+      // 4: Staggered Off-Center Phase-Ripple Haze Fade
+      float interference = 0.5 + 0.25 * cos(rA * 14.0 - uTime * 2.4) + 0.25 * cos(rB * 12.0 - uTime * 2.0);
+      float localDelay = clamp((1.0 - interference) * 0.40 + (organic - 0.5) * 0.22, 0.0, 0.52);
+      introReveal = smoothstep(localDelay, localDelay + 0.50, uIntro);
+      introEdgeGlow = introReveal * (1.0 - introReveal) * 2.8;
+      introShearX = sin(rA * 16.0 - uTime * 2.2) * 0.03 * introEdgeGlow;
     }
-    introReveal *= smoothstep(0.0, 0.12, uIntro);
+    introReveal *= smoothstep(0.0, 0.14, uIntro);
 
-    // --- 3 ASYMMETRIC GLITCH-DISSOLVE EXITS INTO LIVE 3D LANDSCAPE ---
+    // --- 3 SOFT ASYMMETRIC GLITCH-FADE EXITS INTO LIVE 3D LANDSCAPE (no hard wipe!) ---
     float dissolveMask = 1.0;
     float rimShimmer = 0.0;
     if (uDissolve > 0.001) {
       float exMode = floor(uExitMode + 0.5);
       if (exMode < 0.5) {
-        // Exit 0: Off-Center Warped Aperture
-        float apRadius = mix(-0.22, 1.55, uDissolve);
-        float distField = rA + (organic - 0.5) * 0.30;
-        dissolveMask = smoothstep(apRadius - 0.15, apRadius + 0.18, distField);
-        rimShimmer = exp(-pow((distField - apRadius) / 0.11, 2.0)) * sin(uDissolve * 3.14159);
+        // Exit 0: Soft Off-Center Feathered Cloud Fade
+        float weight = clamp((1.0 - smoothstep(0.05, 1.4, rA)) * 0.55 + organic * 0.45, 0.0, 1.0);
+        float startAt = (1.0 - weight) * 0.42;
+        dissolveMask = 1.0 - smoothstep(startAt, startAt + 0.56, uDissolve);
+        rimShimmer = dissolveMask * (1.0 - dissolveMask) * 2.6;
       } else if (exMode < 1.5) {
-        // Exit 1: Diagonal Scan-Band Peel
-        float proj = dot(sampleUv - vec2(0.5), -axis) + 0.5;
-        float peel = mix(-0.25, 1.42, uDissolve) + (bandHash - 0.5) * 0.30;
-        dissolveMask = smoothstep(peel - 0.14, peel + 0.15, proj + (organic - 0.5) * 0.14);
-        rimShimmer = exp(-pow((proj - peel) / 0.11, 2.0)) * sin(uDissolve * 3.14159);
-        introShearX += (bandHash - 0.5) * 0.18 * rimShimmer;
+        // Exit 1: Staggered In-Place Glitch-Band Fade-Out
+        float startAt = bandHash * 0.38 + organic * 0.18;
+        dissolveMask = 1.0 - smoothstep(startAt, startAt + 0.50, uDissolve);
+        rimShimmer = dissolveMask * (1.0 - dissolveMask) * 2.8;
+        introShearX += (bandHash - 0.5) * 0.14 * rimShimmer;
       } else {
-        // Exit 2: Fractal Threshold Erosion
-        float fieldVal = organic * 0.6 + organic2 * 0.4;
-        float cut = mix(-0.18, 1.18, uDissolve);
-        dissolveMask = smoothstep(cut - 0.14, cut + 0.16, fieldVal);
-        rimShimmer = exp(-pow((fieldVal - cut) / 0.10, 2.0)) * sin(uDissolve * 3.14159);
+        // Exit 2: Fractal Threshold Soft Erosion
+        float fieldVal = organic * 0.58 + organic2 * 0.42;
+        float startAt = fieldVal * 0.46;
+        dissolveMask = 1.0 - smoothstep(startAt, startAt + 0.52, uDissolve);
+        rimShimmer = dissolveMask * (1.0 - dissolveMask) * 2.6;
       }
       if (dissolveMask < 0.008) {
         gl_FragColor = vec4(0.0);
