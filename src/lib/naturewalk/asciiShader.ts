@@ -848,14 +848,22 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
       if (hudAlpha > 0.02) {
         float hudCharIdx = floor(hudData.r * 255.0 + 0.5);
         float hudRole = floor(hudData.b * 255.0 + 0.5);
+        bool isBottomTelemetry = hudRole > 2.5 && hudRole < 5.5;
+        vec3 bgBehind = outColor;
 
-        // Soft recessed dark ink-wash behind occupied HUD cells so controls & equations stay crisp and pleasant
-        float washStrength = hudRole > 6.5 ? 0.95 : (hudCharIdx >= 1.0 ? 0.92 : 0.84);
-        outColor = mix(outColor, uColorBg * 0.88, washStrength);
+        // Top controls & zone name keep a crisp recessed wash; bottom telemetry blends whisper-quietly into the scene
+        float washStrength = isBottomTelemetry
+          ? (hudCharIdx >= 1.0 ? 0.22 : 0.0)
+          : (hudRole > 6.5 ? 0.95 : (hudCharIdx >= 1.0 ? 0.92 : 0.84));
+        if (washStrength > 0.001) {
+          outColor = mix(outColor, uColorBg * 0.88, washStrength);
+        }
 
         if (hudCharIdx >= 1.0) {
           float hudMask = sampleGlyph(hudCharIdx, hudCellUv);
           vec3 hudColor = vec3(0.84, 0.90, 0.87);
+          float hudBlend = clamp(hudAlpha, 0.0, 1.0);
+          vec3 localTone = mix(uColorBg, bgBehind, 0.48);
           if (hudRole < 1.5) {
             // Role 1: Biome Title + Beat Dot — bright biome accent lifted for crisp legibility
             hudColor = mix(uColorAccent, vec3(0.94, 0.99, 0.96), 0.35);
@@ -863,14 +871,17 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
             // Role 2: Loop & Weather subtitle — soft warm silver
             hudColor = vec3(0.70, 0.78, 0.76);
           } else if (hudRole < 3.5) {
-            // Role 3: Live Math Equations (f1..f4) — crisp silver-mint
-            hudColor = mix(vec3(0.74, 0.88, 0.84), uColorAccent, 0.22);
+            // Role 3: Live Math Equations (f1..f4) — near-background whisper tint
+            hudColor = mix(localTone + vec3(0.11, 0.14, 0.13), uColorAccent, 0.14);
+            hudBlend *= 0.48;
           } else if (hudRole < 4.5) {
-            // Role 4: Algorithmic Music — warm pale-jade
-            hudColor = vec3(0.66, 0.80, 0.74);
+            // Role 4: Algorithmic Music — near-background whisper tint
+            hudColor = mix(localTone + vec3(0.09, 0.12, 0.11), uColorAccent, 0.10);
+            hudBlend *= 0.44;
           } else if (hudRole < 5.5) {
-            // Role 5: Live Telemetry Code — subtle mist-slate
-            hudColor = vec3(0.56, 0.68, 0.70);
+            // Role 5: Live Telemetry Code — near-background whisper tint
+            hudColor = localTone + vec3(0.08, 0.10, 0.10);
+            hudBlend *= 0.40;
           } else if (hudRole < 6.5) {
             // Role 6: Action Buttons ([ MAP ], [ SOUND ]) & [ PAUSED ] — high-contrast luminous ivory
             hudColor = vec3(0.92, 0.96, 0.94);
@@ -878,7 +889,7 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
             // Role 7: Hovered Button — glowing bright biome accent!
             hudColor = mix(uColorAccent, vec3(1.0, 1.0, 1.0), 0.42);
           }
-          outColor = mix(outColor, hudColor, hudMask * clamp(hudAlpha, 0.0, 1.0));
+          outColor = mix(outColor, hudColor, hudMask * hudBlend);
         }
       }
     }
