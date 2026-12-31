@@ -34,12 +34,29 @@ function mergeSimple(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
  * Fresnel moon-glitter, and shear-triggered bioluminescent wake sparkle.
  */
 export function createPelagicOceanMesh(center: THREE.Vector3): {
-  mesh: THREE.Mesh;
+  mesh: THREE.Group;
   material: THREE.ShaderMaterial;
   dispose: () => void;
 } {
-  const geo = new THREE.PlaneGeometry(360, 360, 96, 96);
+  const seaOut = new THREE.Vector2(center.x, center.z).normalize();
+  const centerR = Math.hypot(center.x, center.z);
+  const innerCutoffR = Math.max(0, centerR - 38.0);
+  const yaw = Math.atan2(seaOut.x, seaOut.y);
+
+  // Seaward-oriented pelagic swell sheet (148m along-path x 260m seaward) + radial horizon fan
+  const geo = new THREE.PlaneGeometry(148, 260, 84, 84);
   geo.rotateX(-Math.PI / 2);
+
+  const ringAngle = Math.atan2(-center.z, center.x);
+  const farGeo = new THREE.RingGeometry(
+    centerR + 195,
+    centerR + 460,
+    24,
+    6,
+    ringAngle - 0.3,
+    0.6,
+  );
+  farGeo.rotateX(-Math.PI / 2);
 
   const material = new THREE.ShaderMaterial({
     transparent: true,
@@ -47,6 +64,7 @@ export function createPelagicOceanMesh(center: THREE.Vector3): {
       uTime: { value: 0 },
       uStormAmp: { value: 1.0 },
       uMoonDir: { value: new THREE.Vector3(0.4, 0.65, -0.5).normalize() },
+      uInnerR: { value: innerCutoffR },
     },
     vertexShader: /* glsl */ `
       uniform float uTime;
@@ -91,11 +109,13 @@ export function createPelagicOceanMesh(center: THREE.Vector3): {
       uniform vec3 uMoonDir;
       uniform float uTime;
       uniform float uStormAmp;
+      uniform float uInnerR;
       varying vec3 vWorldPos;
       varying vec3 vNormal;
       varying float vCrest;
 
       void main() {
+        if (length(vWorldPos.xz) < uInnerR) discard;
         vec3 N = normalize(vNormal);
         vec3 V = normalize(cameraPosition - vWorldPos);
         vec3 H = normalize(V + uMoonDir);
@@ -122,13 +142,23 @@ export function createPelagicOceanMesh(center: THREE.Vector3): {
     `,
   });
 
-  const mesh = new THREE.Mesh(geo, material);
-  mesh.position.copy(center);
+  const group = new THREE.Group();
+  const nearMesh = new THREE.Mesh(geo, material);
+  nearMesh.rotation.y = yaw;
+  nearMesh.position.set(
+    center.x + seaOut.x * 86,
+    center.y,
+    center.z + seaOut.y * 86,
+  );
+  const farMesh = new THREE.Mesh(farGeo, material);
+  farMesh.position.set(0, center.y - 0.08, 0);
+  group.add(nearMesh, farMesh);
   return {
-    mesh,
+    mesh: group,
     material,
     dispose: () => {
       geo.dispose();
+      farGeo.dispose();
       material.dispose();
     },
   };
