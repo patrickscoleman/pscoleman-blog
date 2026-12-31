@@ -3817,8 +3817,8 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   const meteorStart = new THREE.Vector3();
   const meteorDir = new THREE.Vector3();
 
-  // Occasional Dramatic Full-Sky Celestial Events (every 65-110s, first arrives at 28-52s)
-  let skyEventCooldown = 28 + rng() * 24;
+  // Rare Dramatic Full-Sky Celestial Events (every 150-240s, first arrives at 75-125s)
+  let skyEventCooldown = 75 + rng() * 50;
   let skyEventAge = 999;
   let skyEventDuration = 22;
   let skyEventType = Math.floor(rng() * 5);
@@ -4086,7 +4086,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     if (skyEventCooldown <= 0 && skyEventAge >= skyEventDuration) {
       skyEventAge = 0;
       skyEventDuration = 18 + rng() * 8;
-      skyEventCooldown = 65 + rng() * 45;
+      skyEventCooldown = 150 + rng() * 90;
       skyEventType = (skyEventType + 1 + Math.floor(rng() * 4)) % 5;
       skyMaterial.uniforms.uSkyEventType.value = skyEventType;
       skyMaterial.uniforms.uSkyEventPalette.value = Math.floor(rng() * 6);
