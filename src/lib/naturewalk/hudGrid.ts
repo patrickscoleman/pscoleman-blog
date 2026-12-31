@@ -24,6 +24,7 @@ export interface HudRenderInput {
   weatherLabel: string;
   formulas: string[];
   musicLine: string;
+  censusLine?: string;
   streamLine: string;
   soundEnabled: boolean;
   soundActive: boolean;
@@ -245,6 +246,7 @@ export class HudGrid {
       input.weatherLabel,
       input.formulas.join('|'),
       input.musicLine,
+      input.censusLine ?? '',
       input.streamLine,
       input.soundEnabled ? 1 : 0,
       input.soundActive ? 1 : 0,
@@ -380,38 +382,42 @@ export class HudGrid {
       this.setWash(curX, topRow, 108);
     }
 
-    // Bottom telemetry dock (anchored above mobile safe-area-inset-bottom so top bar stays razor-clean!)
-    const eqLimit = input.compact ? 2 : 4;
+    // Chameleon-ink Bottom Telemetry Dock (4 compact lines on mobile, 5 rich channels on desktop)
+    const eqLimit = input.compact ? 1 : 2;
     const eqCount = Math.min(eqLimit, Math.max(1, input.formulas.length));
     const lines: { text: string; role: number; alpha: number }[] = [];
 
-    if (input.compact) {
-      lines.push({
-        text: `L${String(input.loopCount).padStart(2, '0')} · ${input.weatherLabel}`,
-        role: ROLE_CODE,
-        alpha: 158,
-      });
-    }
     for (let i = 0; i < eqCount; i++) {
       const prefix = `ƒ${SUBSCRIPTS[i] ?? String(i + 1)} `;
       lines.push({
         text: prefix + input.formulas[i],
         role: ROLE_FORMULA,
-        alpha: 174 - i * 6,
+        alpha: 232 - i * 8,
       });
     }
     lines.push({
       text: `♪ ${input.musicLine}`,
       role: ROLE_MUSIC,
-      alpha: 164,
+      alpha: 224,
     });
+    if (input.censusLine) {
+      lines.push({
+        text: `◈ ${input.censusLine}`,
+        role: ROLE_CODE,
+        alpha: 220,
+      });
+    }
     lines.push({
       text: `> ${input.streamLine}`,
       role: ROLE_CODE,
-      alpha: 154,
+      alpha: 214,
     });
 
-    const bottomMargin = Math.max(1, Math.min(7, 1 + input.bottomRowOffset));
+    const minPad = input.compact ? 2 : 1;
+    const bottomMargin = Math.max(
+      minPad,
+      Math.min(7, minPad + input.bottomRowOffset),
+    );
     const bottomRow = Math.max(topRow + 3, this.height - 1 - bottomMargin);
     const startRow = Math.max(topRow + 2, bottomRow - lines.length + 1);
     for (let i = 0; i < lines.length; i++) {

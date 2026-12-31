@@ -165,6 +165,7 @@ export interface ForestWorld {
     elapsed: number;
     delta: number;
     zone: ForestZone;
+    loopCount?: number;
     windStrength: number;
     unease: number;
     beatPulse: number;
@@ -876,6 +877,24 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
       tmpCol.lerp(ribCol, rockMix);
     }
 
+    // Intertidal wet-sand & tide-polished foreshore darkening along Moonlit Cove & Spray-Swept Headlands
+    if (blend.primary === 'cove' || blend.primary === 'seastacks') {
+      const waterY =
+        blend.primary === 'cove'
+          ? pathData.coveOceanCenter.y
+          : pathData.seaStacksCenter.y;
+      const aboveWater = y - waterY;
+      if (aboveWater > -0.35 && aboveWater < 0.85) {
+        const wetFactor = 1 - Math.abs(aboveWater - 0.18) / 0.72;
+        if (wetFactor > 0) {
+          tmpCol.lerp(
+            new THREE.Color(0x16242c),
+            Math.min(0.68, wetFactor * 0.65),
+          );
+        }
+      }
+    }
+
     tmpCol.lerp(trailCol, pathFactor * 0.85);
     colors[i * 3] = tmpCol.r;
     colors[i * 3 + 1] = tmpCol.g;
@@ -911,6 +930,138 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
 
   const stacksOcean = track(createGerstnerOceanMesh(pathData.seaStacksCenter));
   scene.add(stacksOcean.mesh);
+
+  // --- 14 INTERTIDAL ROCKY TIDAL POOLS (Moonlit Cove & Spray-Swept Headlands) ---
+  const tidePoolGroup = new THREE.Group();
+  const tidePoolWaterMat = track(
+    new THREE.ShaderMaterial({
+      transparent: true,
+      uniforms: { uTime: { value: 0 } },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        varying vec2 vUv;
+        void main() {
+          vec2 p = (vUv - 0.5) * 2.0;
+          float r = length(p);
+          if (r > 1.0) discard;
+          float c1 = sin(p.x * 7.0 + uTime * 0.9 + sin(p.y * 6.0 - uTime * 0.7));
+          float c2 = cos(p.y * 7.5 - uTime * 0.8 + cos(p.x * 6.5 + uTime * 0.6));
+          float caustic = pow(clamp(1.0 - abs(c1 + c2) * 0.55, 0.0, 1.0), 3.5);
+          vec3 deepPool = vec3(0.06, 0.22, 0.28);
+          vec3 rimPool = vec3(0.18, 0.48, 0.56);
+          vec3 col = mix(deepPool, rimPool, 0.35 + caustic * 0.75);
+          col += vec3(0.55, 0.88, 0.92) * smoothstep(0.75, 0.96, r) * 0.25;
+          float edgeFade = 1.0 - smoothstep(0.78, 1.0, r);
+          gl_FragColor = vec4(col, 0.88 * edgeFade);
+        }
+      `,
+    }),
+  );
+  const poolDiscGeo = track(new THREE.CircleGeometry(1, 22));
+  poolDiscGeo.rotateX(-Math.PI / 2);
+  const poolRockGeo = track(new THREE.DodecahedronGeometry(0.45, 0));
+  const poolRockMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x1e2830,
+      roughness: 0.72,
+      metalness: 0.08,
+    }),
+  );
+  const anemoneGeo = track(new THREE.ConeGeometry(0.14, 0.16, 7));
+  const anemoneMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x9e3e58,
+      emissive: 0x4e1e2e,
+      emissiveIntensity: 0.85,
+      roughness: 0.6,
+    }),
+  );
+  const driftwoodGeo = track(new THREE.CylinderGeometry(0.07, 0.12, 2.2, 6));
+  driftwoodGeo.rotateZ(Math.PI * 0.48);
+  const driftwoodMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x5c564c,
+      roughness: 0.94,
+    }),
+  );
+  const coastalPoolZones: ForestZone[] = ['cove', 'seastacks'];
+  for (let zi = 0; zi < coastalPoolZones.length; zi++) {
+    const cz = coastalPoolZones[zi];
+    const baseWaterY =
+      cz === 'cove' ? pathData.coveOceanCenter.y : pathData.seaStacksCenter.y;
+    for (let pi = 0; pi < 7; pi++) {
+      const frac = 0.12 + (pi / 7) * 0.76 + (rng() - 0.5) * 0.05;
+      const pt = pathData.curve.getPointAt(zoneT(cz, frac));
+      const outDir = new THREE.Vector2(pt.x, pt.z).normalize();
+      // Place tucked into the intertidal rocky edge just seaward of the coastal trail
+      const seaOff = 3.2 + rng() * 3.8;
+      const px = pt.x + outDir.x * seaOff;
+      const pz = pt.z + outDir.y * seaOff;
+      const py = Math.max(
+        baseWaterY + 0.14 + rng() * 0.22,
+        pathData.getTerrainHeight(px, pz) + 0.06,
+      );
+      const rad = 0.85 + rng() * 0.95;
+
+      const disc = new THREE.Mesh(poolDiscGeo, tidePoolWaterMat);
+      disc.position.set(px, py, pz);
+      disc.scale.set(rad * (0.9 + rng() * 0.3), 1, rad * (0.85 + rng() * 0.3));
+      disc.rotation.y = rng() * Math.PI * 2;
+      tidePoolGroup.add(disc);
+
+      // Ring of dark tide-polished basalt rim stones around the pool
+      const rimCount = 7 + Math.floor(rng() * 4);
+      for (let ri = 0; ri < rimCount; ri++) {
+        const a = (ri / rimCount) * Math.PI * 2 + rng() * 0.3;
+        const rk = new THREE.Mesh(poolRockGeo, poolRockMat);
+        rk.position.set(
+          px + Math.cos(a) * rad * (0.95 + rng() * 0.22),
+          py - 0.04 + rng() * 0.12,
+          pz + Math.sin(a) * rad * (0.95 + rng() * 0.22),
+        );
+        rk.scale.set(
+          0.75 + rng() * 0.85,
+          0.38 + rng() * 0.42,
+          0.75 + rng() * 0.8,
+        );
+        rk.rotation.set(rng() * 0.4, rng() * Math.PI, rng() * 0.4);
+        tidePoolGroup.add(rk);
+      }
+
+      // 3-4 tiny glowing sea anemones nestled inside the glassy pool
+      for (let ai = 0; ai < 3; ai++) {
+        const a = rng() * Math.PI * 2;
+        const ar = rad * (0.2 + rng() * 0.5);
+        const anem = new THREE.Mesh(anemoneGeo, anemoneMat);
+        anem.position.set(
+          px + Math.cos(a) * ar,
+          py - 0.02,
+          pz + Math.sin(a) * ar,
+        );
+        anem.scale.setScalar(0.65 + rng() * 0.7);
+        tidePoolGroup.add(anem);
+      }
+
+      // Occasional bleached wrack-line driftwood on the high-tide edge
+      if (pi % 2 === 0) {
+        const log = new THREE.Mesh(driftwoodGeo, driftwoodMat);
+        const dx = pt.x + outDir.x * (1.8 + rng() * 1.4);
+        const dz = pt.z + outDir.y * (1.8 + rng() * 1.4);
+        log.position.set(dx, pathData.getTerrainHeight(dx, dz) + 0.08, dz);
+        log.rotation.y = Math.atan2(outDir.x, outDir.y) + (rng() - 0.5) * 0.7;
+        log.scale.setScalar(0.7 + rng() * 0.65);
+        tidePoolGroup.add(log);
+      }
+    }
+  }
+  scene.add(tidePoolGroup);
 
   const binghamLava = track(createBinghamLavaMesh(pathData.calderaLavaCenter));
   scene.add(binghamLava.mesh);
@@ -3675,6 +3826,10 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
   let skyEventDuration = 22;
   let skyEventType = Math.floor(rng() * 5);
   const baseHemiSkyColor = new THREE.Color(0xa3c8c0);
+  const loopMoonColorTarget = new THREE.Color(0xfff4e0);
+  const loopHemiColorTarget = new THREE.Color(0xa3c8c0);
+  const LOOP_MOON_HEX = [0xfff4e0, 0xf2b884, 0xc6dcff];
+  const LOOP_HEMI_HEX = [0xa3c8c0, 0xc29e96, 0x8cb4d8];
   const skyEventTintTmp = new THREE.Color();
   const moonDirTmp = new THREE.Vector3();
   const SKY_EVENT_TINTS = [0x38e0a8, 0x8a68e8, 0xe8c896, 0x58c4e8, 0x62d8e8];
@@ -3721,6 +3876,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     elapsed,
     delta,
     zone,
+    loopCount = 0,
     windStrength,
     unease,
     beatPulse,
@@ -3851,11 +4007,13 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
       );
       beaconLight.intensity = 18 + Math.sin(elapsed * 5.2) * 4;
     }
-    if (cameraPos.distanceToSquared(pathData.coveOceanCenter) < 85 * 85) {
+    if (cameraPos.distanceToSquared(pathData.coveOceanCenter) < 165 * 165) {
       gerstnerOcean.material.uniforms.uTime.value = elapsed;
+      tidePoolWaterMat.uniforms.uTime.value = elapsed;
     }
-    if (cameraPos.distanceToSquared(pathData.seaStacksCenter) < 85 * 85) {
+    if (cameraPos.distanceToSquared(pathData.seaStacksCenter) < 165 * 165) {
       stacksOcean.material.uniforms.uTime.value = elapsed;
+      tidePoolWaterMat.uniforms.uTime.value = elapsed;
     }
     if (cameraPos.distanceToSquared(pathData.saltFlatsCenter) < 85 * 85) {
       saltFlatsMesh.material.uniforms.uTime.value = elapsed;
@@ -3957,6 +4115,14 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     iceHaloMesh.position.copy(moonMesh.position);
     iceHaloMesh.lookAt(cameraPos);
     iceHaloMesh.rotation.z = elapsed * 0.04;
+
+    // Evolving 3-Phase Nocturnal Arc across loops (Silver Midnight -> Copper Moon -> Nautical Pre-Dawn)
+    const loopPhase = ((loopCount % 3) + 3) % 3;
+    const loopLerp = 1 - Math.exp(-delta * 0.14);
+    loopMoonColorTarget.setHex(LOOP_MOON_HEX[loopPhase]);
+    loopHemiColorTarget.setHex(LOOP_HEMI_HEX[loopPhase]);
+    moonLight.color.lerp(loopMoonColorTarget, loopLerp);
+    baseHemiSkyColor.lerp(loopHemiColorTarget, loopLerp);
 
     // Follow-camera moon shadow frustum + stronger 3D key-to-fill lighting contrast ratio!
     const cloudVeil = 0.5 + 0.5 * fbm2D(elapsed * 0.038, 2.7, 3);

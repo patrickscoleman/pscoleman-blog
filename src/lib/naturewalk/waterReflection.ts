@@ -155,22 +155,39 @@ export class PlanarWaterMirror {
  * Displaces vertices both horizontally & vertically via 4 superposed Gerstner waves,
  * computing cresting white seafoam & Fresnel moon-glitter across the rolling swells.
  */
-export function createGerstnerOceanMesh(center: THREE.Vector3): {
-  mesh: THREE.Mesh;
+export function createGerstnerOceanMesh(
+  center: THREE.Vector3,
+  shoreNormal?: THREE.Vector2,
+): {
+  mesh: THREE.Group;
   material: THREE.ShaderMaterial;
   dispose: () => void;
 } {
-  const geo = new THREE.PlaneGeometry(58, 58, 72, 72);
-  geo.rotateX(-Math.PI / 2);
+  // Orient outward seaward normal away from island center (0,0) if not explicitly provided
+  const seaOut = (
+    shoreNormal ? shoreNormal.clone() : new THREE.Vector2(center.x, center.z)
+  ).normalize();
+  const waveIn = seaOut.clone().negate(); // Primary swells roll INWARD from open ocean toward the shore!
+
+  // Near-shore high-resolution Gerstner sheet (180x180m) + seamless horizon ocean apron extending 420m out to sea
+  const nearGeo = new THREE.PlaneGeometry(180, 180, 84, 84);
+  nearGeo.rotateX(-Math.PI / 2);
+
+  const farGeo = new THREE.PlaneGeometry(480, 320, 28, 20);
+  farGeo.rotateX(-Math.PI / 2);
 
   const material = new THREE.ShaderMaterial({
     transparent: true,
     uniforms: {
       uTime: { value: 0 },
       uMoonDir: { value: new THREE.Vector3(0.48, 0.76, -0.4).normalize() },
+      uShoreOrigin: { value: new THREE.Vector2(center.x, center.z) },
+      uSeaOut: { value: seaOut },
+      uWaveIn: { value: waveIn },
     },
     vertexShader: /* glsl */ `
       uniform float uTime;
+      uniform vec2 uWaveIn;
       varying vec3 vWorldPos;
       varying vec3 vNormal;
       varying float vCrest;
@@ -207,15 +224,21 @@ export function createGerstnerOceanMesh(center: THREE.Vector3): {
         vec3 T = vec3(1.0, 0.0, 0.0);
         vec3 B = vec3(0.0, 0.0, 1.0);
 
-        addGerstner(wp.xz, vec2(0.85, -0.52), 0.24, 14.0, 0.65, disp, T, B);
-        addGerstner(wp.xz, vec2(0.42, 0.90),  0.18, 9.5,  0.75, disp, T, B);
-        addGerstner(wp.xz, vec2(-0.6, 0.80),  0.14, 6.2,  0.85, disp, T, B);
-        addGerstner(wp.xz, vec2(0.95, 0.25),  0.10, 4.1,  0.95, disp, T, B);
+        // Rotate secondary wave trains relative to shore-normal inward swell direction
+        vec2 d0 = uWaveIn;
+        vec2 d1 = normalize(vec2(d0.x * 0.92 - d0.y * 0.39, d0.x * 0.39 + d0.y * 0.92));
+        vec2 d2 = normalize(vec2(d0.x * 0.88 + d0.y * 0.47, -d0.x * 0.47 + d0.y * 0.88));
+        vec2 d3 = normalize(vec2(d0.x * 0.97 - d0.y * 0.24, d0.x * 0.24 + d0.y * 0.97));
+
+        addGerstner(wp.xz, d0, 0.22, 15.0, 0.62, disp, T, B);
+        addGerstner(wp.xz, d1, 0.16, 10.2, 0.72, disp, T, B);
+        addGerstner(wp.xz, d2, 0.12, 6.4,  0.84, disp, T, B);
+        addGerstner(wp.xz, d3, 0.09, 4.2,  0.94, disp, T, B);
 
         wp.xyz += disp;
         vWorldPos = wp.xyz;
         vNormal = normalize(cross(B, T));
-        vCrest = smoothstep(0.18, 0.72, disp.y);
+        vCrest = smoothstep(0.16, 0.68, disp.y);
 
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
@@ -223,6 +246,8 @@ export function createGerstnerOceanMesh(center: THREE.Vector3): {
     fragmentShader: /* glsl */ `
       uniform vec3 uMoonDir;
       uniform float uTime;
+      uniform vec2 uShoreOrigin;
+      uniform vec2 uSeaOut;
       varying vec3 vWorldPos;
       varying vec3 vNormal;
       varying float vCrest;
@@ -236,34 +261,65 @@ export function createGerstnerOceanMesh(center: THREE.Vector3): {
         float fresnel = 0.05 + 0.95 * pow(1.0 - max(dot(N, V), 0.0), 4.5);
         float spec = pow(max(dot(N, H), 0.0), 42.0) * 1.45;
 
-        vec3 deepIndigo = vec3(0.05, 0.14, 0.26);
-        vec3 shallowTeal = vec3(0.14, 0.34, 0.46);
-        vec3 skyRefl = vec3(0.32, 0.48, 0.62);
-        vec3 foamCol = vec3(0.84, 0.92, 0.96);
+        // Seaward distance relative to shoreline for shoaling tint & rhythmic swash foam bands
+        vec2 rel = vWorldPos.xz - uShoreOrigin;
+        float seaDist = dot(rel, uSeaOut);
+        float along = -rel.x * uSeaOut.y + rel.y * uSeaOut.x;
+        float shoreWave = sin(along * 0.09) * 3.1 + cos(along * 0.18) * 1.3;
+        float surfDist = seaDist + 16.0 - shoreWave;
 
-        vec3 water = mix(deepIndigo, shallowTeal, 0.35 + 0.65 * vCrest);
+        vec3 deepIndigo = vec3(0.04, 0.12, 0.24);
+        vec3 shallowTeal = vec3(0.13, 0.35, 0.46);
+        vec3 skyRefl = vec3(0.30, 0.46, 0.60);
+        vec3 foamCol = vec3(0.86, 0.93, 0.97);
+
+        float shallowMix = 1.0 - smoothstep(0.0, 28.0, max(0.0, surfDist));
+        vec3 water = mix(deepIndigo, shallowTeal, 0.28 + 0.48 * vCrest + 0.32 * shallowMix);
         water = mix(water, skyRefl, fresnel * 0.72);
         water += vec3(0.95, 0.96, 0.88) * spec;
 
-        // Breaking crest seafoam lace + shear-triggered bioluminescent plankton glints!
+        // Rhythmic inward-rolling swash foam ribbons along the shallow surf zone
+        float swashPhase = surfDist * 0.55 + uTime * 1.35 + sin(along * 0.22 + uTime * 0.4) * 1.2;
+        float swashBand = pow(0.5 + 0.5 * sin(swashPhase), 6.0) * (1.0 - smoothstep(0.0, 14.0, abs(surfDist - 3.5)));
         float foamNoise = sin(vWorldPos.x * 2.5 + uTime) * cos(vWorldPos.z * 2.5 - uTime * 0.8);
-        float foamMask = smoothstep(0.58, 0.92, vCrest + foamNoise * 0.16);
-        water = mix(water, foamCol, foamMask * 0.72);
+        float crestFoam = smoothstep(0.56, 0.90, vCrest + foamNoise * 0.16);
+        float foamMask = clamp(crestFoam * 0.70 + swashBand * 0.82, 0.0, 1.0);
+        water = mix(water, foamCol, foamMask * 0.78);
+
         float bioSpark = smoothstep(0.68, 0.95, vCrest) * (0.5 + 0.5 * sin(vWorldPos.x * 5.0 + vWorldPos.z * 4.0 - uTime * 4.2));
-        water += vec3(0.18, 0.92, 1.0) * bioSpark * 0.75;
+        water += vec3(0.18, 0.92, 1.0) * bioSpark * 0.72;
 
         gl_FragColor = vec4(water, 0.96);
       }
     `,
   });
 
-  const mesh = new THREE.Mesh(geo, material);
-  mesh.position.copy(center);
+  const group = new THREE.Group();
+  const nearMesh = new THREE.Mesh(nearGeo, material);
+  // Shift 54m seaward so near-shore sheet covers from wet-sand beach well out into open swells
+  nearMesh.position.set(
+    center.x + seaOut.x * 54,
+    center.y,
+    center.z + seaOut.y * 54,
+  );
+
+  // Seamless outer horizon apron extending 420m seaward to the sky dome
+  const farMesh = new THREE.Mesh(farGeo, material);
+  const yaw = Math.atan2(seaOut.x, seaOut.y);
+  farMesh.rotation.y = yaw;
+  farMesh.position.set(
+    center.x + seaOut.x * 260,
+    center.y - 0.08,
+    center.z + seaOut.y * 260,
+  );
+
+  group.add(nearMesh, farMesh);
   return {
-    mesh,
+    mesh: group,
     material,
     dispose: () => {
-      geo.dispose();
+      nearGeo.dispose();
+      farGeo.dispose();
       material.dispose();
     },
   };

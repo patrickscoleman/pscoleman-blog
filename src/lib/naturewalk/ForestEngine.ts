@@ -175,6 +175,13 @@ export class ForestEngine {
   private frameIndex = 0;
   private streamLine =
     'pos=(0.0, 0.0, 0.0) elev=+0.0m | wind=1.4m/s | cell=9.0px';
+  private censusLine = 'hdg=000°N · elev=+0.0m · slope=+0.0° · L01 · 0%';
+  private eventLogLine = '';
+  private eventLogTimer = 0;
+  private reducedMotion = false;
+  private contextLost = false;
+  private onContextLostBound: (e: Event) => void;
+  private onContextRestoredBound: () => void;
   private disposed = false;
 
   // Strictly stationary-grid V16 artful ASCII glitch scheduler (11 mood-native anomalies, ZERO circle pops!)
@@ -319,6 +326,37 @@ export class ForestEngine {
     this.postScene.add(new THREE.Mesh(quadGeo, this.postMaterial));
 
     this.resize(width, height);
+
+    // Respect OS prefers-reduced-motion & guard against iOS Safari WebGL context reclamation
+    this.reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    this.onContextLostBound = (e: Event) => {
+      e.preventDefault();
+      this.contextLost = true;
+      if (this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+    };
+    this.onContextRestoredBound = () => {
+      this.contextLost = false;
+      this.isFirstFrame = true;
+      this.lastTime = performance.now();
+      if (this.hasEntered && !this.disposed && this.rafId === null) {
+        this.rafId = requestAnimationFrame(this.loop);
+      }
+    };
+    this.canvas.addEventListener(
+      'webglcontextlost',
+      this.onContextLostBound,
+      false,
+    );
+    this.canvas.addEventListener(
+      'webglcontextrestored',
+      this.onContextRestoredBound,
+      false,
+    );
 
     this.lastTime = performance.now();
     this.emitHud(true);
@@ -485,6 +523,7 @@ export class ForestEngine {
       this.soundActive = this.audio.unlock();
     }
     this.isPlaying = !this.isPlaying;
+    this.audio.setPaused(!this.isPlaying);
     this.emitHud(true);
     return this.isPlaying;
   }
@@ -582,7 +621,7 @@ export class ForestEngine {
   }
 
   private loop = (now: number) => {
-    if (this.disposed || !this.hasEntered) return;
+    if (this.disposed || !this.hasEntered || this.contextLost) return;
     this.rafId = requestAnimationFrame(this.loop);
 
     const delta = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
@@ -757,8 +796,10 @@ export class ForestEngine {
     }
     this.prevBobSin = walkSin;
 
-    const walkBob = walkSin * 0.016 * this.speedEase;
-    const idleBreath = Math.sin(this.elapsed * 0.7) * 0.008;
+    const walkBob =
+      walkSin * (this.reducedMotion ? 0.006 : 0.016) * this.speedEase;
+    const idleBreath =
+      Math.sin(this.elapsed * 0.7) * (this.reducedMotion ? 0.003 : 0.008);
 
     const mouseSpeed = Math.hypot(this.mouseVelX, this.mouseVelY);
     if (!this.isPlaying && mouseSpeed < 0.25) {
@@ -899,6 +940,11 @@ export class ForestEngine {
 
     // Update 3D world (shadows, fluids, wildlife, insects, CTMC weather, anomalies, skyscapes)
     this.camera.getWorldDirection(this.camForward);
+    const pushEvent = (msg: string, dur = 4.2) => {
+      this.eventLogLine = msg;
+      this.eventLogTimer = dur;
+    };
+
     const {
       weather: transientWeather,
       activeFormulas,
@@ -909,6 +955,7 @@ export class ForestEngine {
       elapsed: this.elapsed,
       delta,
       zone: zone.id,
+      loopCount: this.loopCount,
       windStrength: BASE_WIND * weatherDef.windBias * (1 + edgeFactor * 0.35),
       unease: effectiveUnease,
       beatPulse: audioMetrics.beatPulse,
@@ -939,9 +986,22 @@ export class ForestEngine {
         this.audio.triggerGeyserJet();
         this.triggerWorldRipple(0.008, 3.4);
       },
-      onWaterSplash: (intensity) => this.audio.triggerWaterSplash(intensity),
-      onWoodpeckerDrum: () => this.audio.triggerWoodpeckerDrum(),
-      onBirdCall: (kind) => this.audio.triggerDistantBirdCall(kind),
+      onWaterSplash: (intensity) => {
+        this.audio.triggerWaterSplash(intensity);
+        pushEvent(
+          intensity > 2.0
+            ? `whale.breach(splash=${intensity.toFixed(1)}, froth=on)`
+            : `water.splash(I=${intensity.toFixed(2)})`,
+        );
+      },
+      onWoodpeckerDrum: () => {
+        this.audio.triggerWoodpeckerDrum();
+        pushEvent('woodpecker.drum(16Hz, bark_chips=on)');
+      },
+      onBirdCall: (kind) => {
+        this.audio.triggerDistantBirdCall(kind);
+        pushEvent(`bird.call("${kind}")`);
+      },
     });
 
     // Rotate live math equations & telemetry briskly so bottom HUD feels continuously alive
@@ -1191,13 +1251,69 @@ export class ForestEngine {
     const cardinals = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
     const cardinal = cardinals[Math.round(headingDeg / 45) % 8];
     const hdgStr = `${String(headingDeg).padStart(3, '0')}°${cardinal}`;
-    const pulseBars = ['·', ':', '░', '▒'];
-    const pIdx = Math.min(3, Math.floor(audioMetrics.beatPulse * 4));
-    const bIdx = Math.min(3, Math.floor(audioMetrics.breathWave * 4));
-    const liveMusicLine = `${this.musicLine} · [${pulseBars[bIdx]}${pulseBars[pIdx]}${pulseBars[(pIdx + bIdx) >> 1]}]`;
+    const pulseBars = ['·', ':', '░', '▒', '▓'];
+    const pIdx = Math.min(4, Math.floor(audioMetrics.beatPulse * 5));
+    const bIdx = Math.min(4, Math.floor(audioMetrics.breathWave * 5));
+    const mIdx = Math.min(
+      4,
+      Math.floor((audioMetrics.beatPulse + audioMetrics.breathWave) * 0.5 * 5),
+    );
+    const liveMusicLine = this.isCompact
+      ? `${this.musicLine.split('·')[0].trim()} · [${pulseBars[bIdx]}${pulseBars[mIdx]}${pulseBars[pIdx]}${pulseBars[mIdx]}${pulseBars[bIdx]}] · b=${audioMetrics.breathWave.toFixed(2)}`
+      : `${this.musicLine} · [${pulseBars[bIdx]}${pulseBars[mIdx]}${pulseBars[pIdx]}${pulseBars[mIdx]}${pulseBars[bIdx]}] · breath=${audioMetrics.breathWave.toFixed(2)}`;
+
+    // Rotating Spatial / Ecology / Atmosphere Census Line (Line 4)
+    const censusSlot = Math.floor(this.elapsed / 4.5) % 3;
+    const pctStr = `${Math.round(this.progress * 100)}%`;
+    const loopTag = `L${String(this.loopCount + 1).padStart(2, '0')}`;
+    const scriptTags = [
+      'LATIN',
+      'CJK',
+      'GREEK',
+      'CYRILLIC',
+      'HANGUL',
+      'RUNIC',
+      'BOX',
+    ];
+    const scriptName =
+      scriptTags[
+        Math.min(
+          scriptTags.length - 1,
+          Math.max(0, Math.round(getZoneScriptBank(zone.id))),
+        )
+      ];
+    if (censusSlot === 0) {
+      this.censusLine = `hdg=${hdgStr} · elev=${this.camPos.y >= 0 ? '+' : ''}${this.camPos.y.toFixed(1)}m · slope=${slopeDeg >= 0 ? '+' : ''}${slopeDeg.toFixed(1)}° · ${loopTag} ${pctStr}`;
+    } else if (censusSlot === 1) {
+      const ecoSummary =
+        zone.id === 'cove' || zone.id === 'seastacks'
+          ? 'fauna=heron/tern · tidepools=14 · kelp/driftwood'
+          : zone.id === 'ocean'
+            ? 'fauna=whale/dolphin/seabird · jonswap-6 · froth'
+            : zone.id === 'lagoon'
+              ? 'fauna=manta/jellyfish · coral=5-morph · caustics'
+              : zone.id === 'bamboo' || zone.id === 'willow'
+                ? 'fauna=firefly/dragonfly · canopy=sakura/bamboo/willow'
+                : zone.id === 'clearing' || zone.id === 'pines'
+                  ? 'fauna=stag/fox/owl/woodpecker · canopy=pine/oak'
+                  : zone.id === 'peaks' || zone.id === 'cloudsea'
+                    ? 'fauna=hawk/eagle · canopy=larch/juniper · snowline'
+                    : zone.id === 'quarry'
+                      ? 'fauna=kingfisher/hawk · benches=granite · groundwater'
+                      : `weather=${weatherDef.label.toLowerCase()} · words=${this.wordField.getActiveCount()} · script=${scriptName}`;
+      this.censusLine = ecoSummary;
+    } else {
+      this.censusLine = `wind=${transientWeather.windSpeed.toFixed(1)}m/s(${transientWeather.gustFactor.toFixed(2)}×) · vis=${visMeters}m · ${this.wordField.width}×${this.wordField.height} · ${scriptName}`;
+    }
+
+    if (this.eventLogTimer > 0) {
+      this.eventLogTimer = Math.max(0, this.eventLogTimer - delta);
+    }
 
     const coordStr = `pos=(${this.camPos.x.toFixed(1)}, ${this.camPos.y.toFixed(2)}, ${this.camPos.z.toFixed(1)})`;
-    if (this.streamModeIdx === 0) {
+    if (this.eventLogTimer > 0 && this.eventLogLine) {
+      this.streamLine = this.eventLogLine;
+    } else if (this.streamModeIdx === 0) {
       this.streamLine = this.isCompact
         ? `hdg=${hdgStr} elev=${this.camPos.y >= 0 ? '+' : ''}${this.camPos.y.toFixed(1)}m slope=${slopeDeg >= 0 ? '+' : ''}${slopeDeg.toFixed(1)}°`
         : `terrain.sample(${coordStr}) | hdg=${hdgStr} elev=${this.camPos.y >= 0 ? '+' : ''}${this.camPos.y.toFixed(2)}m slope=${slopeDeg >= 0 ? '+' : ''}${slopeDeg.toFixed(1)}°`;
@@ -1209,8 +1325,8 @@ export class ForestEngine {
       const fluidSnippet =
         zone.id === 'caldera'
           ? `flame.curlAdvect(T=1420K) + smoke.karman(bend=${(transientWeather.windX * 0.18).toFixed(2)})`
-          : zone.id === 'cove' || zone.id === 'ocean'
-            ? `ocean.gerstner(N=4, t=${this.elapsed.toFixed(1)}) | fresnel.schlick(F0=0.05)`
+          : zone.id === 'cove' || zone.id === 'ocean' || zone.id === 'seastacks'
+            ? `ocean.gerstner(N=4, t=${this.elapsed.toFixed(1)}) | bruun.shore(A=0.38)`
             : zone.id === 'bayou'
               ? `water.planarMirror(clipY=${this.camPos.y.toFixed(1)}) | moss.catenary()`
               : zone.id === 'steppe'
@@ -1303,6 +1419,7 @@ export class ForestEngine {
       weatherLabel: weatherDef.label,
       formulas: this.hudFormulas,
       musicLine: liveMusicLine,
+      censusLine: this.censusLine,
       streamLine: this.streamLine,
       soundEnabled: this.soundEnabled,
       soundActive: this.soundActive,
@@ -1408,6 +1525,14 @@ export class ForestEngine {
   dispose() {
     this.disposed = true;
     if (this.rafId !== null) cancelAnimationFrame(this.rafId);
+    this.canvas.removeEventListener(
+      'webglcontextlost',
+      this.onContextLostBound,
+    );
+    this.canvas.removeEventListener(
+      'webglcontextrestored',
+      this.onContextRestoredBound,
+    );
     this.audio.dispose();
     this.world.dispose();
     this.wordField.dispose();
