@@ -509,6 +509,15 @@ export const GUIDE_FLORA_TERRAIN: GuideSystem[] = [
     summary:
       'Quantized cut-stone granite terraces with vertical blast-joint cleavage, stacked blocks, and natural scree slopes.',
   },
+  {
+    name: 'Oriented Bruun Shoreline, Swash Foam & Intertidal Pools',
+    category: 'Coastal Geomorphology',
+    locations:
+      'Moonlit Cove, Spray-Swept Headlands, Pelagic Deep, Coral Lagoon',
+    equation: 'h(d) = −A·d²/³; wave_dir = −n_seaward',
+    summary:
+      'Seaward-oriented equilibrium bathymetry extending seamlessly to the ocean horizon, inward-rolling Gerstner surf with rhythmic swash lace, wet-sand foreshore gleam, and 14 carved rocky tidal pools with glassy caustics and sea anemones.',
+  },
 ];
 
 export const GUIDE_WILDLIFE: GuideSystem[] = [

@@ -140,6 +140,7 @@ export class ForestAudioEngine {
   private stepNoiseBuffer: AudioBuffer | null = null;
 
   private enabled = true;
+  private paused = false;
   private volume = 0.72;
   private silentAudioEl: HTMLAudioElement | null = null;
   private iosRouteUnlocked = false;
@@ -510,9 +511,18 @@ export class ForestAudioEngine {
     return this.ctx.state === 'running';
   }
 
+  setPaused(paused: boolean) {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    this.updateMasterGain();
+  }
+
   private updateMasterGain() {
     if (!this.ctx || !this.masterGain) return;
-    const target = this.enabled ? Math.max(0.0001, this.volume * 0.62) : 0.0001;
+    const pauseDip = this.paused ? 0.56 : 1.0;
+    const target = this.enabled
+      ? Math.max(0.0001, this.volume * 0.62 * pauseDip)
+      : 0.0001;
     this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.25);
   }
 
@@ -1118,18 +1128,21 @@ export class ForestAudioEngine {
       }
     }
 
-    // Smoothly apply "Another Room" low-pass wall muffle
+    // Smoothly apply "Another Room" low-pass wall muffle & warm "under-shelter" pause filter
     if (this.ctx && this.spaceFilter && this.ctx.state === 'running') {
-      const targetSpaceFreq =
+      let targetSpaceFreq =
         this.alteration === 'OTHER-ROOM'
           ? 340
           : this.alteration === 'DISINTEGRATE'
             ? 3200
             : 14000;
+      if (this.paused) {
+        targetSpaceFreq = Math.min(targetSpaceFreq, 1100);
+      }
       this.spaceFilter.frequency.setTargetAtTime(
         targetSpaceFreq,
         this.ctx.currentTime,
-        1.4,
+        this.paused ? 0.32 : 1.1,
       );
     }
 

@@ -38,7 +38,7 @@ export function createPelagicOceanMesh(center: THREE.Vector3): {
   material: THREE.ShaderMaterial;
   dispose: () => void;
 } {
-  const geo = new THREE.PlaneGeometry(118, 118, 84, 84);
+  const geo = new THREE.PlaneGeometry(360, 360, 96, 96);
   geo.rotateX(-Math.PI / 2);
 
   const material = new THREE.ShaderMaterial({

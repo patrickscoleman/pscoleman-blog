@@ -164,6 +164,11 @@ export function createForestPath(): ForestPathData {
   const springsAnchor = radialOut(springsPt, -9);
   const bayouAnchor = radialOut(bayouPt, -13);
   const willowAnchor = radialOut(willowPt, -11);
+  const coveOut = new THREE.Vector2(covePt.x, covePt.z).normalize();
+  const stacksOut = new THREE.Vector2(seaStacksPt.x, seaStacksPt.z).normalize();
+  const oceanOut = new THREE.Vector2(oceanPt.x, oceanPt.z).normalize();
+  const lagoonOut = new THREE.Vector2(lagoonPt.x, lagoonPt.z).normalize();
+
   const oceanAnchor = radialOut(covePt, 22);
   const stacksAnchor = radialOut(seaStacksPt, 19);
   const waterfallAnchor = radialOut(waterfallPt, -13);
@@ -278,30 +283,83 @@ export function createForestPath(): ForestPathData {
     const dBayou = Math.hypot(x - bayouAnchor.x, z - bayouAnchor.z);
     h -= Math.exp(-(dBayou * dBayou) / (26 * 26)) * 4.2;
 
-    // Moonlit Cove & Tidal Sea Stacks: sloping coastal shores down to Gerstner ocean
-    const dOcean = Math.hypot(x - oceanAnchor.x, z - oceanAnchor.z);
-    h -= Math.exp(-(dOcean * dOcean) / (30 * 30)) * 4.8;
-
-    const dStacks = Math.hypot(x - stacksAnchor.x, z - stacksAnchor.z);
-    h -= Math.exp(-(dStacks * dStacks) / (28 * 28)) * 4.4;
-
-    // Pelagic Deep Open Ocean: deep submerged seabed (-7.5m) so you glide over vast rolling swells
-    const dPelagic = Math.hypot(x - oceanPt.x, z - oceanPt.z);
-    if (dPelagic < 48) {
-      const m = Math.exp(-(dPelagic * dPelagic) / (32 * 32));
-      h = THREE.MathUtils.lerp(h, -7.5, m * 0.96);
+    // Moonlit Cove & Spray-Swept Headlands: true oriented seaward Bruun equilibrium bathymetry
+    // Seaward (radially outward) drops smoothly to -12m and NEVER rises back up; inland holds coastal dunes/bluffs!
+    const coveDx = x - covePt.x;
+    const coveDz = z - covePt.z;
+    const coveSeaD = coveDx * coveOut.x + coveDz * coveOut.y;
+    const coveLat = Math.abs(-coveDx * coveOut.y + coveDz * coveOut.x);
+    if (coveLat < 68) {
+      const latEnv = Math.exp(-(coveLat * coveLat) / (46 * 46));
+      const shoreCurve =
+        Math.sin(coveLat * 0.09) * 3.1 + Math.cos(coveLat * 0.18) * 1.3;
+      const dSea = coveSeaD - (3.2 + shoreCurve);
+      if (dSea > 0) {
+        const bruun = -0.38 * dSea ** 0.67 - 1.05;
+        const tSea = THREE.MathUtils.smoothstep(dSea, 0, 14);
+        h = THREE.MathUtils.lerp(h, Math.max(-12.5, bruun), latEnv * tSea);
+      } else if (coveSeaD < -5.5) {
+        const inlandRise = THREE.MathUtils.smoothstep(-coveSeaD, 5.5, 22);
+        h += latEnv * inlandRise * 2.4;
+      }
     }
 
-    // Emerald Jungle River & Coral Lagoon: gentle submerged river/lagoon beds (-2.8m)
+    const stDx = x - seaStacksPt.x;
+    const stDz = z - seaStacksPt.z;
+    const stSeaD = stDx * stacksOut.x + stDz * stacksOut.y;
+    const stLat = Math.abs(-stDx * stacksOut.y + stDz * stacksOut.x);
+    if (stLat < 66) {
+      const latEnv = Math.exp(-(stLat * stLat) / (44 * 44));
+      const shoreCurve =
+        Math.cos(stLat * 0.11) * 3.4 + Math.sin(stLat * 0.21) * 1.4;
+      const dSea = stSeaD - (2.8 + shoreCurve);
+      if (dSea > 0) {
+        const bruun = -0.46 * dSea ** 0.68 - 1.15;
+        const tSea = THREE.MathUtils.smoothstep(dSea, 0, 13);
+        h = THREE.MathUtils.lerp(h, Math.max(-13.0, bruun), latEnv * tSea);
+      } else if (stSeaD < -5.5) {
+        const inlandRise = THREE.MathUtils.smoothstep(-stSeaD, 5.5, 20);
+        h += latEnv * inlandRise * 3.1;
+      }
+    }
+
+    // Pelagic Deep Open Ocean: deep submerged seabed (-8.5m) extending all the way seaward
+    const dPelagic = Math.hypot(x - oceanPt.x, z - oceanPt.z);
+    const ocSeaD = (x - oceanPt.x) * oceanOut.x + (z - oceanPt.z) * oceanOut.y;
+    if (dPelagic < 62 || ocSeaD > 0) {
+      const ocLat = Math.abs(
+        -(x - oceanPt.x) * oceanOut.y + (z - oceanPt.z) * oceanOut.x,
+      );
+      const radialM = Math.exp(-(dPelagic * dPelagic) / (38 * 38));
+      const seaM =
+        ocSeaD > 0
+          ? Math.exp(-(ocLat * ocLat) / (58 * 58)) *
+            THREE.MathUtils.smoothstep(ocSeaD, 0, 16)
+          : 0;
+      const m = Math.max(radialM, seaM);
+      h = THREE.MathUtils.lerp(h, -8.5, m * 0.96);
+    }
+
+    // Emerald Jungle River & Coral Lagoon: gentle submerged river/lagoon beds (-2.8m, open to sea)
     const dJungle = Math.hypot(x - jungleRiverPt.x, z - jungleRiverPt.z);
     if (dJungle < 40) {
       const m = Math.exp(-(dJungle * dJungle) / (26 * 26));
       h = THREE.MathUtils.lerp(h, -2.2, m * 0.85);
     }
     const dLagoon = Math.hypot(x - lagoonPt.x, z - lagoonPt.z);
-    if (dLagoon < 42) {
-      const m = Math.exp(-(dLagoon * dLagoon) / (28 * 28));
-      h = THREE.MathUtils.lerp(h, -2.6, m * 0.92);
+    const lagSeaD =
+      (x - lagoonPt.x) * lagoonOut.x + (z - lagoonPt.z) * lagoonOut.y;
+    if (dLagoon < 48 || lagSeaD > 4) {
+      const lagLat = Math.abs(
+        -(x - lagoonPt.x) * lagoonOut.y + (z - lagoonPt.z) * lagoonOut.x,
+      );
+      const radialM = Math.exp(-(dLagoon * dLagoon) / (30 * 30));
+      const seaM =
+        lagSeaD > 4
+          ? Math.exp(-(lagLat * lagLat) / (46 * 46)) *
+            THREE.MathUtils.smoothstep(lagSeaD, 4, 18)
+          : 0;
+      h = THREE.MathUtils.lerp(h, -2.8, Math.max(radialM, seaM) * 0.92);
     }
 
     // Misty Waterfall Gorge: sunken plunge pool (-2.5m) with steep gorge wall behind

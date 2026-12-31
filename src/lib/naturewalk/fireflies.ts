@@ -349,12 +349,15 @@ export class FireflySystem {
         let lx = 0;
         let ly = 0;
         let lz = 0;
+        let gazeBoost = 0;
         if (lDistSq < 11 * 11 && lDistSq > 0.5) {
           const lDist = Math.sqrt(lDistSq);
-          const factor = ((1 - lDist / 11) * 0.45 * this.shyFactors[i]) / lDist;
+          const prox = 1 - lDist / 11;
+          const factor = (prox * 0.52 * this.shyFactors[i]) / lDist;
           lx = this.toLantern.x * factor;
           ly = this.toLantern.y * factor;
           lz = this.toLantern.z * factor;
+          gazeBoost = prox * 0.28;
         }
 
         const vel = this.velocities[i];
@@ -381,22 +384,40 @@ export class FireflySystem {
         this.positions[i * 3] = x;
         this.positions[i * 3 + 1] = y;
         this.positions[i * 3 + 2] = z;
+
+        const theta = this.phases[i];
+        const nbs = this.neighbors[i];
+        let couplingSum = 0;
+        for (let n = 0; n < nbs.length; n++) {
+          couplingSum += Math.sin(this.phases[nbs[n]] - theta);
+        }
+        const coupling = nbs.length > 0 ? (K / nbs.length) * couplingSum : 0;
+        const musicPull = Math.sin(0 - theta) * musicEntrain;
+
+        this.phases[i] =
+          (theta + (this.naturalFreqs[i] + coupling + musicPull) * delta) %
+          (Math.PI * 2);
+
+        this.intensities[i] = Math.min(
+          1.25,
+          bioluminescentEnvelope(this.phases[i]) + gazeBoost,
+        );
+      } else {
+        const theta = this.phases[i];
+        const nbs = this.neighbors[i];
+        let couplingSum = 0;
+        for (let n = 0; n < nbs.length; n++) {
+          couplingSum += Math.sin(this.phases[nbs[n]] - theta);
+        }
+        const coupling = nbs.length > 0 ? (K / nbs.length) * couplingSum : 0;
+        const musicPull = Math.sin(0 - theta) * musicEntrain;
+
+        this.phases[i] =
+          (theta + (this.naturalFreqs[i] + coupling + musicPull) * delta) %
+          (Math.PI * 2);
+
+        this.intensities[i] = bioluminescentEnvelope(this.phases[i]);
       }
-
-      const theta = this.phases[i];
-      const nbs = this.neighbors[i];
-      let couplingSum = 0;
-      for (let n = 0; n < nbs.length; n++) {
-        couplingSum += Math.sin(this.phases[nbs[n]] - theta);
-      }
-      const coupling = nbs.length > 0 ? (K / nbs.length) * couplingSum : 0;
-      const musicPull = Math.sin(0 - theta) * musicEntrain;
-
-      this.phases[i] =
-        (theta + (this.naturalFreqs[i] + coupling + musicPull) * delta) %
-        (Math.PI * 2);
-
-      this.intensities[i] = bioluminescentEnvelope(this.phases[i]);
 
       // Shift 4-point curved trail history & write 3 tapered luminous arc segments
       const baseH = i * 12;
