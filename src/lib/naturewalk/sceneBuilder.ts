@@ -473,11 +473,11 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
 
   const lanternLight = new THREE.SpotLight(
     0xffebd0,
-    44,
-    48,
-    Math.PI * 0.3,
-    0.76,
-    1.15,
+    46,
+    68,
+    Math.PI * 0.36,
+    0.78,
+    1.0,
   );
   lanternLight.target = lanternTarget;
   scene.add(lanternLight);
@@ -2418,7 +2418,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
 
   // --- FRACTAL TREES & BIOME-SPECIFIC LANDMARKS ---
   const barkMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x7e5c45, roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({ color: 0x9c7b60, roughness: 0.88 }),
   );
   const vcBarkMat = track(
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }),
@@ -4125,10 +4125,10 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     moonLight.color.lerp(loopMoonColorTarget, loopLerp);
     baseHemiSkyColor.lerp(loopHemiColorTarget, loopLerp);
 
-    // Follow-camera moon shadow frustum + stronger 3D key-to-fill lighting contrast ratio!
+    // Follow-camera moon shadow frustum + crisp mid-distance 3D key-to-rim lighting!
     const cloudVeil = 0.5 + 0.5 * fbm2D(elapsed * 0.038, 2.7, 3);
-    moonLight.intensity = 3.15 + cloudVeil * 0.95;
-    hemiLight.intensity = 1.18 + cloudVeil * 0.22;
+    moonLight.intensity = 3.65 + cloudVeil * 0.95;
+    hemiLight.intensity = 1.32 + cloudVeil * 0.24;
     if (skyEventStrength > 0.01) {
       skyEventTintTmp.setHex(SKY_EVENT_TINTS[skyEventType] ?? 0x58c4e8);
       hemiLight.color
@@ -4140,7 +4140,7 @@ export function buildForestWorld(pathData: ForestPathData): ForestWorld {
     rimLight.color
       .set(zMeta.mapColorAccent)
       .lerp(new THREE.Color(0xd8eef8), 0.45);
-    rimLight.intensity = 1.75;
+    rimLight.intensity = 2.35;
     moonLight.position.set(
       cameraPos.x + 38,
       cameraPos.y + 62,
