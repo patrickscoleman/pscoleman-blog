@@ -648,18 +648,17 @@ export class ForestEngine {
       }
     }
 
-    // 2. Calm, slow tidal ASCII Cell-Size Breathing (zero random micro-jitter for visual comfort)
-    const meanCell = this.isMobileGpu ? 5.4 : 6.6;
-    const minCell = this.isMobileGpu ? 4.8 : 5.8;
-    const maxCell = this.isMobileGpu ? 6.0 : 7.4;
-    const harmonicAmp = this.isMobileGpu ? 0.52 : 0.72;
-    const harmonicTarget =
-      meanCell +
-      Math.sin(this.elapsed * 0.034) *
-        Math.cos(this.elapsed * 0.015) *
-        harmonicAmp;
+    // 2. Smooth, visible horizon-centered tidal ASCII Cell-Size Breathing (zero micro-jitter; respects reduced-motion)
+    const meanCell = this.isMobileGpu ? 5.8 : 7.0;
+    const minCell = this.isMobileGpu ? 4.2 : 5.0;
+    const maxCell = this.isMobileGpu ? 7.8 : 9.8;
+    const harmonicAmp = this.reducedMotion ? 0 : this.isMobileGpu ? 1.75 : 2.25;
+    const breathWaveCell =
+      Math.sin(this.elapsed * 0.145) * 0.68 +
+      Math.sin(this.elapsed * 0.062 + 1.1) * 0.32;
+    const harmonicTarget = meanCell + breathWaveCell * harmonicAmp;
     const ouAccel =
-      (harmonicTarget - this.cellSizeCss) * 0.26 - this.cellSizeVel * 0.96;
+      (harmonicTarget - this.cellSizeCss) * 0.65 - this.cellSizeVel * 1.35;
     this.cellSizeVel += ouAccel * delta;
     this.cellSizeCss = THREE.MathUtils.clamp(
       this.cellSizeCss + this.cellSizeVel * delta,
