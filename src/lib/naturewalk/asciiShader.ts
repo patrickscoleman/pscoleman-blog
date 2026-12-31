@@ -590,11 +590,11 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     // Distant heat lightning sheet flash illuminating the upper horizon/sky from behind
     float lightningGlow = uLightningFlash * smoothstep(0.32, 0.92, cellCenterUv.y) * 0.42;
 
-    // Expanded dynamic contrast range + filmic S-curve so lit vs shadowed faces of 3D objects read crisply!
+    // Expanded dynamic contrast range + gentle S-curve so mid-distance trunks & ridges never crush to black!
     float combined = lum + lanternBoost + mistLift + musicRipple + weatherGlow + lightningGlow + hdrExcess * 0.42;
-    float linearRange = smoothstep(0.055, 0.82, combined);
+    float linearRange = smoothstep(0.025, 0.80, combined);
     float sCurve = linearRange * linearRange * (3.0 - 2.0 * linearRange);
-    float nocturnalLum = mix(linearRange, sCurve, 0.46);
+    float nocturnalLum = mix(linearRange, sCurve, 0.28);
 
     // Seamless dither-pattern morphing: Bayer 4x4 <-> diagonal ink crosshatch <-> organic stipple
     // Anchored to rawCell so the dither fabric stays completely stationary during content slides
@@ -619,11 +619,15 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     float moonRimAlign = dot(outNorm, normalize(uMoonScreenDir));
     float coronaMag = clamp(dot(hdrCorona, vec3(0.299, 0.587, 0.114)) * 2.2, 0.0, 1.0);
     float flashRim = clamp(coronaMag + uLightningFlash * max(0.0, outNorm.y) * 1.1, 0.0, 1.0);
-    float depthWeight = mix(1.08, 0.78, smoothstep(0.24, 0.90, normDepth));
-    float litRim = max(0.0, moonRimAlign) * 0.26 + flashRim * 0.24;
-    float shadowCrease = max(0.0, -moonRimAlign) * (1.0 - flashRim * 0.85) * 0.24;
+    float depthWeight = mix(1.06, 0.92, smoothstep(0.30, 0.92, normDepth));
+    float litRim = max(0.0, moonRimAlign) * 0.28 + flashRim * 0.24;
+    float shadowCrease = max(0.0, -moonRimAlign) * (1.0 - flashRim * 0.85) * 0.22;
     float rimContrast = silhouette * (isNearSide > 0.5 ? (litRim - shadowCrease) : -0.22);
-    float ditheredLum = clamp(nocturnalLum * depthWeight + bayerCell * 0.26 + cellJitter + inkShift + rimContrast, 0.0, 1.0);
+    float ditheredLum = clamp(nocturnalLum * depthWeight + bayerCell * 0.24 + cellJitter + inkShift + rimContrast, 0.0, 1.0);
+    // Guarantee mid-distance 3D silhouettes (tree trunks, ridges, arches) stay legible against darker backgrounds
+    if (silhouette > 0.25 && isNearSide > 0.5 && moonRimAlign > -0.15) {
+      ditheredLum = max(ditheredLum, 0.22 * silhouette * (0.65 + 0.35 * max(0.0, moonRimAlign)));
+    }
 
     // Glitch #5: Retinal Double-Exposure Echo (luminous silhouettes faintly echo +-2 cells inside fixed grid)
     if (uGhostStrength > 0.01) {
